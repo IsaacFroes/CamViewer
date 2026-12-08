@@ -88,6 +88,11 @@ PT = {
     "Connecting…": "Conectando…",
     "Stream stopped. Reconnecting…": "O vídeo parou. Reconectando…",
     "No signal from {ip}": "Sem sinal de {ip}",
+    "No signal": "Sem sinal",
+    "Connected, but the camera sends no video": "Conectada, mas a câmera não envia imagem",
+    "Check the camera's video settings (H.264 works best), or close other apps watching it.": "Verifique as configurações de vídeo da câmera (H.264 funciona melhor) ou feche outros apps que a estejam usando.",
+    "XMEye / iCSee / generic": "XMEye / iCSee / genérica",
+    "Last seen at {time}": "Visto pela última vez às {time}",
     "Retrying in {s}s…": "Tentando de novo em {s}s…",
     "Retrying…": "Tentando de novo…",
     # ---- add / edit dialog

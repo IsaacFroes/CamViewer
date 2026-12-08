@@ -10,7 +10,8 @@ A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
 - **One camera**: double-click a camera (in the grid or the list), or use the expand button on its title bar. Esc goes back to the grid.
 - **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
 - **Drag** cameras in the list to reorder them.
-- Cameras reconnect automatically if they drop.
+- Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
+- Each camera's name card shows its state by shape as well as colour: solid dot = live, half dot = connecting, ring = offline.
 - **Language**: English or Português (Brasil). Click the globe at the bottom of the sidebar. The first time it runs, it follows the Windows language.
 - If one camera answers on two IP addresses, the scan lists it once and notes the other address.
 
@@ -31,7 +32,7 @@ The grid uses each camera's low-quality *sub stream* to save bandwidth. The sing
 
 ## Installing on another computer
 
-Copy `dist\CamViewer-1.1.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+Copy `dist\CamViewer-1.2.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Nothing else needs to be installed. Windows 10 or 11, 64-bit.
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 
@@ -57,7 +58,8 @@ python build.py       # build dist\CamViewer\ and the portable zip
 | `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
 | `app/presets.py` | Brand presets and their RTSP URL formats |
 | `app/config.py`, `app/secure.py` | Saved cameras and password encryption |
-| `app/theme.py` | Colors, stylesheet, icons |
+| `app/theme.py` | The "photo wall" look: colours, fonts, stylesheet, icons, status marks |
+| `app/fonts/` | Bundled fonts (Libre Franklin, Courier Prime; SIL Open Font License) |
 | `app/i18n.py` | Translations (English, Portuguese). Add a language by adding a dictionary |
 
 To support a new brand, add a line to `PRESETS` in `app/presets.py`.

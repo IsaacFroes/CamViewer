@@ -7,15 +7,15 @@ import time
 from datetime import datetime
 
 import vlc
-from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from .config import Camera, snapshots_dir
 from .i18n import tr
-from .theme import (DIM, G_CAMERA, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_MUTE, G_VOLUME,
-                    STATUS_COLORS, dot_pixmap, glyph_icon)
+from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_MUTE, G_VOLUME, INK,
+                    INK_SOFT, MAT, VIDEO_BG, card_font, draw_status_mark, glyph_icon, ui_font)
 
 _instance = None
 
@@ -29,7 +29,10 @@ def vlc_instance() -> vlc.Instance:
     if _instance is None:
         _instance = vlc.Instance([
             "--quiet", "--no-video-title-show", "--no-snapshot-preview", "--no-osd",
-            "--network-caching=400", "--rtsp-tcp", "--drop-late-frames", "--skip-frames",
+            # Tolerant playback: on Wi-Fi/jittery links frames arrive late; dropping them freezes
+            # the picture on one frame while the stream keeps decoding (a "static image").
+            "--network-caching=1000", "--rtsp-tcp", "--no-drop-late-frames", "--no-skip-frames",
+            "--clock-jitter=0", "--clock-synchro=0",
         ])
         if _instance is None:
             raise RuntimeError("The video engine (libVLC) failed to start.")
@@ -39,7 +42,7 @@ def vlc_instance() -> vlc.Instance:
 def flat_button(glyph: str, tip: str, size: int = 16) -> QToolButton:
     b = QToolButton()
     b.setObjectName("Flat")
-    b.setIcon(glyph_icon(glyph, DIM))
+    b.setIcon(glyph_icon(glyph, TEXT))
     b.setIconSize(QSize(size, size))
     b.setToolTip(tip)
     b.setCursor(Qt.PointingHandCursor)
@@ -86,7 +89,7 @@ class FrameGrabber(QObject):
         self.player.video_set_callbacks(lock, unlock, display, None)
         self.player.video_set_format("RV32", self.w, self.h, self.pitch)
         # Note: ":no-audio" makes some cameras (XMEye) send nothing at all, so mute instead.
-        media = vlc_instance().media_new(url, ":rtsp-tcp", ":network-caching=300")
+        media = vlc_instance().media_new(url, ":rtsp-tcp", ":network-caching=1000")
         self.player.set_media(media)
         media.release()
         self.player.audio_set_mute(True)
@@ -130,20 +133,36 @@ class VideoSurface(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(96, 54)
-        self._message = ""
+        self._title = ""
+        self._detail = ""
 
-    def set_message(self, text: str):
-        if text != self._message:
-            self._message = text
+    def set_message(self, title: str, detail: str = ""):
+        if (title, detail) != (self._title, self._detail):
+            self._title, self._detail = title, detail
             self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#05070a"))
-        if self._message:
-            p.setPen(QColor("#7d8594"))
-            p.drawText(self.rect().adjusted(12, 12, -12, -12), Qt.AlignCenter | Qt.TextWordWrap,
-                       self._message)
+        p.fillRect(self.rect(), QColor(VIDEO_BG))
+        if not self._title:
+            return
+        r = self.rect().adjusted(14, 14, -14, -14)
+        big = self.height() > 220
+        f1 = ui_font(14 if big else 11.5, QFont.Bold)
+        f2 = ui_font(11 if big else 9.5)
+        h1 = QFontMetrics(f1).boundingRect(r, Qt.TextWordWrap | Qt.AlignHCenter, self._title).height()
+        h2 = QFontMetrics(f2).boundingRect(r, Qt.TextWordWrap | Qt.AlignHCenter,
+                                           self._detail).height() if self._detail else 0
+        gap = 6 if self._detail else 0
+        top = r.top() + max(0, (r.height() - h1 - gap - h2) // 2)
+        p.setFont(f1)
+        p.setPen(QColor(MAT))
+        p.drawText(QRect(r.left(), top, r.width(), h1), Qt.TextWordWrap | Qt.AlignHCenter, self._title)
+        if self._detail:
+            p.setFont(f2)
+            p.setPen(QColor(DIM))
+            p.drawText(QRect(r.left(), top + h1 + gap, r.width(), h2),
+                       Qt.TextWordWrap | Qt.AlignHCenter, self._detail)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -157,7 +176,96 @@ class VideoSurface(QWidget):
         self.contextRequested.emit(e.globalPos())
 
 
-class CameraTile(QFrame):
+# Per-density sizes: frame width, mat width, name-card height and font, grid gap.
+DENSITY = {
+    "focus":  dict(frame=5, mat=0,  card=56, pt=18,   gap=0),
+    "large":  dict(frame=8, mat=12, card=52, pt=17,   gap=32),
+    "medium": dict(frame=6, mat=8,  card=44, pt=14.5, gap=24),
+    "small":  dict(frame=4, mat=5,  card=36, pt=12,   gap=16),
+}
+CAPTION_GAP = 10
+
+
+class NameCard(QWidget):
+    """The typed card hung under each frame: status mark, camera name, status word."""
+    clicked = Signal()
+    doubleClicked = Signal()
+    contextRequested = Signal(QPoint)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.name = ""
+        self.status = "unknown"
+        self.pt = 13.5
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+
+    def set_content(self, name: str, status: str):
+        self.name, self.status = name, status
+        self.updateGeometry()
+        self.update()
+
+    def set_size(self, height: int, pt: float):
+        self.pt = pt
+        self.setFixedHeight(height)
+        self.updateGeometry()
+        self.update()
+
+    def _parts(self):
+        word_pt = max(9.5, self.pt * 0.72)
+        return card_font(self.pt), ui_font(word_pt, QFont.DemiBold), tr(STATUS_TEXT.get(self.status, ""))
+
+    def sizeHint(self):
+        f1, f2, word = self._parts()
+        h = self.height() or 40
+        w = h * 1.4 + QFontMetrics(f1).horizontalAdvance(self.name) + 14 + \
+            QFontMetrics(f2).horizontalAdvance(word) + 8
+        return QSize(int(w), h)
+
+    def minimumSizeHint(self):
+        return QSize(self.height() * 3, self.height())
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(MAT))
+        p.drawRoundedRect(r, 3, 3)
+        h = r.height()
+        pad = h * 0.45
+        mark = h * 0.2
+        draw_status_mark(p, QPointF(r.left() + pad + mark / 2 + 1, r.center().y()), mark, self.status)
+        f1, f2, word = self._parts()
+        x = r.left() + pad + mark + h * 0.3
+        word_w = QFontMetrics(f2).horizontalAdvance(word)
+        name_w = max(10, int(r.right() - pad - word_w - 14 - x))
+        p.setFont(f1)
+        p.setPen(QColor(INK))
+        name = QFontMetrics(f1).elidedText(self.name, Qt.ElideRight, name_w)
+        nw = QFontMetrics(f1).horizontalAdvance(name)
+        p.drawText(QRectF(x, r.top(), nw + 2, h), Qt.AlignVCenter | Qt.AlignLeft, name)
+        p.setFont(f2)
+        p.setPen(QColor(INK_SOFT))
+        p.drawText(QRectF(x + nw + 14, r.top(), word_w + 2, h), Qt.AlignVCenter | Qt.AlignLeft, word)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit()
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.doubleClicked.emit()
+
+    def contextMenuEvent(self, e):
+        self.contextRequested.emit(e.globalPos())
+
+
+STATUS_TEXT = {"online": "Live", "connecting": "Connecting", "offline": "Offline",
+               "unknown": "Not checked"}
+
+
+class CameraTile(QWidget):
     clicked = Signal(str)
     doubleClicked = Signal(str)
     expandRequested = Signal(str)
@@ -168,7 +276,6 @@ class CameraTile(QFrame):
     def __init__(self, cam: Camera, parent=None):
         super().__init__(parent)
         self.setObjectName("Tile")
-        self.setProperty("selected", False)
         self.cam = cam
         self.status = "unknown"
         self.want_play = False
@@ -181,43 +288,58 @@ class CameraTile(QFrame):
         self._stall = 0
         self._muted = True
         self._grabber: FrameGrabber | None = None
+        self._last_live: datetime | None = None
+        self._no_video = False
+        self._quality = ""
         self.main_size: tuple[int, int] | None = None
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(1, 1, 1, 1)
-        lay.setSpacing(0)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(CAPTION_GAP)
 
-        self.header = QFrame()
-        self.header.setObjectName("TileHeader")
-        self.header.setFixedHeight(32)
-        self.header.installEventFilter(self)
-        h = QHBoxLayout(self.header)
-        h.setContentsMargins(10, 0, 4, 0)
-        h.setSpacing(6)
-        self.dot = QLabel()
-        self.name_lbl = QLabel(cam.name)
-        self.name_lbl.setObjectName("TileName")
-        self.info_lbl = QLabel()
-        self.info_lbl.setObjectName("TileInfo")
-        self.btn_mute = flat_button(G_MUTE, tr("Turn sound on"))
-        self.btn_snap = flat_button(G_CAMERA, tr("Take snapshot"))
-        self.btn_expand = flat_button(G_FULLSCREEN, tr("Show only this camera"))
-        self.btn_mute.clicked.connect(self.toggle_mute)
-        self.btn_snap.clicked.connect(self.snapshot)
-        self.btn_expand.clicked.connect(lambda: self.expandRequested.emit(self.cam.id))
-        h.addWidget(self.dot)
-        h.addWidget(self.name_lbl)
-        h.addWidget(self.info_lbl)
-        h.addStretch(1)
-        for b in (self.btn_mute, self.btn_snap, self.btn_expand):
-            h.addWidget(b)
-
-        self.surface = VideoSurface(self)
+        # walnut frame > mat > video
+        self.frame = QFrame()
+        self.frame.setObjectName("Frame")
+        self.frame.setProperty("selected", False)
+        self.frame_lay = QVBoxLayout(self.frame)
+        self.mat = QFrame()
+        self.mat.setObjectName("Mat")
+        self.mat_lay = QVBoxLayout(self.mat)
+        self.surface = VideoSurface(self.mat)
+        self.mat_lay.addWidget(self.surface)
+        self.frame_lay.addWidget(self.mat)
         self.surface.clicked.connect(lambda: self.clicked.emit(self.cam.id))
         self.surface.doubleClicked.connect(lambda: self.doubleClicked.emit(self.cam.id))
         self.surface.contextRequested.connect(lambda pos: self.contextRequested.emit(self.cam.id, pos))
-        lay.addWidget(self.header)
-        lay.addWidget(self.surface, 1)
+        lay.addWidget(self.frame, 1)
+
+        # caption: name card centred, the tile's buttons on the right (always visible)
+        cap = QHBoxLayout()
+        cap.setContentsMargins(0, 0, 0, 0)
+        cap.setSpacing(0)
+        self.card = NameCard()
+        self.card.clicked.connect(lambda: self.clicked.emit(self.cam.id))
+        self.card.doubleClicked.connect(lambda: self.doubleClicked.emit(self.cam.id))
+        self.card.contextRequested.connect(lambda pos: self.contextRequested.emit(self.cam.id, pos))
+        self.btn_mute = flat_button(G_MUTE, tr("Turn sound on"), 24)
+        self.btn_snap = flat_button(G_CAMERA, tr("Take snapshot"), 24)
+        self.btn_expand = flat_button(G_FULLSCREEN, tr("Show only this camera"), 24)
+        self.btn_mute.clicked.connect(self.toggle_mute)
+        self.btn_snap.clicked.connect(self.snapshot)
+        self.btn_expand.clicked.connect(lambda: self.expandRequested.emit(self.cam.id))
+        self.buttons = QWidget()
+        bl = QHBoxLayout(self.buttons)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(2)
+        for b in (self.btn_mute, self.btn_snap, self.btn_expand):
+            bl.addWidget(b)
+        self.balance = QWidget()   # mirrors the buttons' width so the card stays centred
+        cap.addWidget(self.balance)
+        cap.addStretch(1)
+        cap.addWidget(self.card)
+        cap.addStretch(1)
+        cap.addWidget(self.buttons)
+        lay.addLayout(cap)
 
         self.player = vlc_instance().media_player_new()
         self.player.set_hwnd(int(self.surface.winId()))
@@ -228,36 +350,51 @@ class CameraTile(QFrame):
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self._tick)
+        self.set_density("large")
         self._set_status("unknown", "")
 
-    # ---------------------------------------------------------- events
-    def eventFilter(self, obj, e):
-        if obj is self.header:
-            if e.type() == QEvent.MouseButtonDblClick:
-                self.doubleClicked.emit(self.cam.id)
-                return True
-            if e.type() == QEvent.MouseButtonPress and e.button() == Qt.LeftButton:
-                self.clicked.emit(self.cam.id)
-            if e.type() == QEvent.ContextMenu:
-                self.contextRequested.emit(self.cam.id, e.globalPos())
-                return True
-        return super().eventFilter(obj, e)
-
     # ---------------------------------------------------------- public
+    def set_density(self, density: str):
+        d = DENSITY[density]
+        self.frame_lay.setContentsMargins(*[d["frame"]] * 4)
+        self.mat_lay.setContentsMargins(*[d["mat"]] * 4)
+        self.card.set_size(d["card"], d["pt"])
+        icon, box = (28, 44) if density in ("focus", "large") else (24, 40)
+        for b in (self.btn_mute, self.btn_snap, self.btn_expand):
+            b.setIconSize(QSize(icon, icon))
+            b.setFixedSize(box, box)
+        # sound only in the single-camera view (also in the right-click menu): fewer icons on the wall
+        self.btn_mute.setVisible(density == "focus")
+        self._balance_caption()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._balance_caption()
+
+    def _balance_caption(self):
+        # centre the card when there is room for it plus the buttons on both sides
+        bw = self.buttons.sizeHint().width()
+        room = self.width() >= self.card.sizeHint().width() + 2 * bw + 12
+        self.balance.setFixedWidth(bw if room else 0)
+
+    @staticmethod
+    def caption_height(density: str) -> int:
+        return DENSITY[density]["card"] + CAPTION_GAP
+
     def set_camera(self, cam: Camera):
         self.cam = cam
-        self.name_lbl.setText(cam.name)
+        self._refresh_card()
         if self.want_play:
             self.play(self._sub)
 
     def set_selected(self, on: bool):
-        if self.property("selected") != on:
-            self.setProperty("selected", on)
-            self.style().unpolish(self)
-            self.style().polish(self)
+        if self.frame.property("selected") != on:
+            self.frame.setProperty("selected", on)
+            self.frame.style().unpolish(self.frame)
+            self.frame.style().polish(self.frame)
 
     def set_focused(self, on: bool):
-        self.btn_expand.setIcon(glyph_icon(G_EXIT_FULLSCREEN if on else G_FULLSCREEN, DIM))
+        self.btn_expand.setIcon(glyph_icon(G_EXIT_FULLSCREEN if on else G_FULLSCREEN, TEXT))
         self.btn_expand.setToolTip(tr("Back to all cameras") if on else tr("Show only this camera"))
 
     def play(self, sub: bool):
@@ -277,8 +414,8 @@ class CameraTile(QFrame):
             self.want_play = False
             self._url = None
             self.player.stop()
+        self._quality = ""
         self._set_status("unknown", "")
-        self.info_lbl.setText("")
 
     def restart(self):
         if self.want_play:
@@ -293,7 +430,7 @@ class CameraTile(QFrame):
     def toggle_mute(self):
         self._muted = not self._muted
         self.player.audio_set_mute(self._muted)
-        self.btn_mute.setIcon(glyph_icon(G_MUTE if self._muted else G_VOLUME, DIM))
+        self.btn_mute.setIcon(glyph_icon(G_MUTE if self._muted else G_VOLUME, TEXT))
         self.btn_mute.setToolTip(tr("Turn sound on") if self._muted else tr("Turn sound off"))
 
     def snapshot(self):
@@ -323,8 +460,22 @@ class CameraTile(QFrame):
         self.snapshotTaken.emit(self.cam.id, path)
 
     # ---------------------------------------------------------- internals
+    def _refresh_card(self):
+        self.card.set_content(self.cam.name, self.status)
+        self._balance_caption()
+        tip = self.cam.ip + (f"  ·  {self._quality}" if self._quality else "")
+        self.card.setToolTip(tip)
+
+    def _offline_message(self, retry: str = ""):
+        detail = []
+        if self._last_live:
+            detail.append(tr("Last seen at {time}", time=self._last_live.strftime("%H:%M")))
+        if retry:
+            detail.append(retry)
+        self.surface.set_message(tr("No signal"), "\n".join(detail))
+
     def _open(self):
-        media = vlc_instance().media_new(self._url, ":rtsp-tcp", ":network-caching=400")
+        media = vlc_instance().media_new(self._url, ":rtsp-tcp", ":network-caching=1000")
         self.player.set_media(media)
         media.release()
         self.player.play()
@@ -335,14 +486,16 @@ class CameraTile(QFrame):
         self._last_time = -1
         self._time_seen = False
         self._stall = 0
+        self._no_video = False
         self._set_status("connecting", tr("Connecting…"))
 
-    def _set_status(self, status: str, message: str):
-        self.surface.set_message(message)
+    def _set_status(self, status: str, message: str, detail: str = ""):
+        if message or status != "offline":
+            self.surface.set_message(message, detail)
         if status != self.status:
             self.status = status
-            self.dot.setPixmap(dot_pixmap(STATUS_COLORS.get(status, STATUS_COLORS["unknown"]), 10))
             self.statusChanged.emit(self.cam.id, status)
+        self._refresh_card()
 
     def _tick(self):
         if not self.want_play:
@@ -361,25 +514,58 @@ class CameraTile(QFrame):
                 self._open()
                 self.surface.set_message(tr("Stream stopped. Reconnecting…"))
                 return
-            if self.status != "online":
-                self._set_status("online", "")
             w, h = self.player.video_get_size(0) or (0, 0)
+            if not (w or self._time_seen):
+                # connected, but no picture yet: only "live" once real frames arrive
+                if now - self._opened_at > OPEN_TIMEOUT:
+                    self.player.stop()
+                    self._retry_at = now + RETRY_SECONDS
+                    self._no_video = True
+                    self._set_status("offline", tr("Connected, but the camera sends no video"),
+                                     tr("Check the camera's video settings (H.264 works best), "
+                                        "or close other apps watching it."))
+                return
+            self._last_live = datetime.now()
             if w and not self._sub:
                 self.main_size = (w, h)
             quality = "SD" if self._sub else "HD"
-            self.info_lbl.setText(f"{w}×{h} · {quality}" if w else quality)
+            self._quality = f"{w}×{h} · {quality}" if w else quality
+            if self.status != "online":
+                self._set_status("online", "")
         elif st in (vlc.State.Error, vlc.State.Ended, vlc.State.Stopped):
             wait = max(0, int(self._retry_at - now))
             retry = tr("Retrying in {s}s…", s=wait) if wait else tr("Retrying…")
-            self._set_status("offline", tr("No signal from {ip}", ip=self.cam.ip) + "\n" + retry)
-            self.info_lbl.setText("")
+            self._set_status("offline", "")
+            if not self._no_video:
+                self._offline_message(retry)
             if now >= self._retry_at:
                 self._open()
         else:  # opening / buffering
             if now - self._opened_at > OPEN_TIMEOUT:
                 self.player.stop()
                 self._retry_at = now + RETRY_SECONDS
-                self._set_status("offline", tr("No signal from {ip}", ip=self.cam.ip))
+                self._set_status("offline", "")
+                self._offline_message()
+
+
+class AddSlot(QWidget):
+    """An empty dashed frame on the wall, waiting for a camera."""
+    clicked = Signal()
+
+    def __init__(self, density: str, parent=None):
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.button = QPushButton("  " + tr("Add camera"))
+        self.button.setObjectName("Slot")
+        self.button.setIcon(glyph_icon(G_ADD, DIM))
+        self.button.setIconSize(QSize(20, 20))
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.button.clicked.connect(self.clicked)
+        v.addWidget(self.button, 1)
+        v.addSpacing(CameraTile.caption_height(density))
 
 
 class VideoWall(QWidget):
@@ -396,11 +582,9 @@ class VideoWall(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(8, 8, 8, 8)
-        self.grid.setSpacing(8)
         self.cameras: list[Camera] = []
         self.tiles: dict[str, CameraTile] = {}
-        self.slots: list[QPushButton] = []
+        self.slots: list[QWidget] = []
         self.mode = "auto"
         self.page = 0
         self.focus_id: str | None = None
@@ -446,6 +630,12 @@ class VideoWall(QWidget):
         k = int(self.mode)
         return k, k
 
+    def density(self) -> str:
+        if self.focus_id:
+            return "focus"
+        n = self.per_page()
+        return "large" if n <= 4 else "medium" if n <= 9 else "small"
+
     def per_page(self) -> int:
         c, r = self.grid_dims()
         return c * r
@@ -475,7 +665,7 @@ class VideoWall(QWidget):
     def set_selected(self, cam_id: str | None):
         self.selected_id = cam_id
         for cid, t in self.tiles.items():
-            t.set_selected(cid == cam_id)
+            t.set_selected(cid == cam_id and not self.focus_id)
 
     def visible_cameras(self) -> list[Camera]:
         if self.focus_id:
@@ -490,6 +680,12 @@ class VideoWall(QWidget):
             s.deleteLater()
         self.slots = []
         cols, rows = self.grid_dims()
+        density = self.density()
+        gap = DENSITY[density]["gap"]
+        margin = 12 if density == "focus" else 8
+        self.grid.setContentsMargins(margin, 4, margin, margin)
+        self.grid.setHorizontalSpacing(gap)
+        self.grid.setVerticalSpacing(max(10, gap - 6))
         visible = self.visible_cameras()
         vis_ids = {c.id for c in visible}
         for cid, tile in self.tiles.items():
@@ -500,6 +696,7 @@ class VideoWall(QWidget):
         for i, cam in enumerate(visible):
             r, c = divmod(i, cols)
             tile = self.tiles[cam.id]
+            tile.set_density(density)
             self.grid.addWidget(tile, r, c)
             tile.show()
             tile.set_focused(bool(self.focus_id))
@@ -507,10 +704,7 @@ class VideoWall(QWidget):
         if not self.focus_id and self.cameras:
             for i in range(len(visible), cols * rows):
                 r, c = divmod(i, cols)
-                slot = QPushButton("+   " + tr("Add camera"))
-                slot.setObjectName("Slot")
-                slot.setCursor(Qt.PointingHandCursor)
-                slot.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+                slot = AddSlot(density)
                 slot.clicked.connect(self.addRequested)
                 self.grid.addWidget(slot, r, c)
                 self.slots.append(slot)
@@ -518,7 +712,22 @@ class VideoWall(QWidget):
             self.grid.setRowStretch(i, 1 if i < rows else 0)
             self.grid.setColumnStretch(i, 1 if i < cols else 0)
         self.set_selected(self.selected_id)
+        self.update()
         self.layoutChanged.emit()
+
+    def paintEvent(self, _):
+        """Each frame hangs on the wall with a soft shadow (painted behind it, never on the video)."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        spread = 14
+        for tile in self.tiles.values():
+            if not tile.isVisible():
+                continue
+            r = QRectF(tile.frame.geometry()).translated(QPointF(tile.pos())).translated(0, 7)
+            for i in range(spread, 0, -2):
+                p.setBrush(QColor(0, 0, 0, int(70 * (1 - i / spread) ** 2) + 4))
+                p.drawRoundedRect(r.adjusted(-i / 2, -i / 3, i / 2, i / 2), 4 + i / 2, 4 + i / 2)
 
     def tile(self, cam_id: str) -> CameraTile | None:
         return self.tiles.get(cam_id)

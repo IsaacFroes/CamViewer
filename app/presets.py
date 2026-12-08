@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 # key: (label, main stream path, sub stream path)
 PRESETS = {
-    "xmeye": ("XMEye / iCSee / generic (H264DVR)",
+    "xmeye": ("XMEye / iCSee / generic",
               "/user={user}&password={password}&channel=1&stream=0.sdp",
               "/user={user}&password={password}&channel=1&stream=1.sdp"),
     "hikvision": ("Hikvision / HiLook / Annke",

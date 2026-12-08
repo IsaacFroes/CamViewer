@@ -11,3 +11,6 @@ venv/
 
 # local data
 *.bad
+
+# Impeccable working files
+.impeccable/review/

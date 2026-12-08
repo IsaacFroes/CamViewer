@@ -2,12 +2,12 @@
 import os
 import threading
 
-from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QKeySequence,
-                           QPainter, QShortcut)
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication,
+                           QKeySequence, QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QStackedWidget, QStyle, QStyledItemDelegate,
+                               QPushButton, QStackedWidget, QStatusBar, QStyle, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
 
 from . import APP_NAME, APP_VERSION
@@ -15,9 +15,10 @@ from .config import Camera, Store, snapshots_dir
 from .dialogs import CameraDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
 from .rtsp import tcp_open
-from .theme import (DIM, G_ADD, G_BACK, G_CAMERA, G_COPY, G_DELETE, G_EDIT, G_EXIT_FULLSCREEN,
-                    G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_NEXT, G_PREV, G_REFRESH,
-                    G_SEARCH, G_VIDEO, STATUS_COLORS, TEXT, app_pixmap, glyph_icon)
+from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_COPY, G_DELETE, G_EDIT,
+                    G_EXIT_FULLSCREEN, G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_NEXT, G_PREV,
+                    G_REFRESH, G_SEARCH, G_MUTE, G_VOLUME, INK, INK_SOFT, MAT, MAT_HOVER, TEXT, app_pixmap,
+                    card_font, draw_frame_icon, draw_status_mark, glyph_icon, ui_font)
 from .video import VideoWall, flat_button
 
 ROLE_ID = Qt.UserRole
@@ -29,38 +30,61 @@ STATUS_TEXT = {"online": "Live", "connecting": "Connecting", "offline": "Offline
 
 
 class CameraItemDelegate(QStyledItemDelegate):
-    """Two-line list row: status dot, camera name, IP address."""
+    """Sidebar row drawn as the camera's name card: status mark, typed name, status word."""
 
     def sizeHint(self, option, index):
-        return QSize(option.rect.width(), 50)
+        return QSize(option.rect.width(), 62)
 
     def paint(self, p: QPainter, option, index):
-        self.initStyleOption(option, index)
-        option.text = ""
-        option.widget.style().drawControl(QStyle.CE_ItemViewItem, option, p, option.widget)
-        r = option.rect
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(option.rect).adjusted(2, 4, -2, -4)
+        selected = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        p.setPen(QPen(QColor(AMBER), 3) if selected else Qt.NoPen)
+        p.setBrush(QColor(MAT_HOVER if hover and not selected else MAT))
+        p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5) if selected else r, 3, 3)
         status = index.data(ROLE_STATUS) or "unknown"
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(STATUS_COLORS.get(status, STATUS_COLORS["unknown"])))
-        p.drawEllipse(r.left() + 12, r.center().y() - 4, 9, 9)
-        f = QFont(option.font)
-        f.setWeight(QFont.DemiBold)
-        p.setFont(f)
-        p.setPen(QColor(TEXT))
-        text_rect = QRect(r.left() + 32, r.top() + 7, r.width() - 40, 20)
-        name = p.fontMetrics().elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight,
-                                          text_rect.width())
-        p.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, name)
-        f2 = QFont(option.font)
-        f2.setPointSizeF(option.font.pointSizeF() * 0.88)
+        draw_status_mark(p, QPointF(r.left() + 18, r.center().y()), 6, status)
+        word = tr(STATUS_TEXT.get(status, ""))
+        f2 = ui_font(10, QFont.DemiBold)
+        word_w = QFontMetrics(f2).horizontalAdvance(word)
+        f1 = card_font(15)
+        x = r.left() + 34
+        name_w = int(r.right() - 14 - word_w - 10 - x)
+        name = QFontMetrics(f1).elidedText(index.data(Qt.DisplayRole) or "", Qt.ElideRight, name_w)
+        p.setFont(f1)
+        p.setPen(QColor(INK))
+        p.drawText(QRectF(x, r.top(), name_w, r.height()), Qt.AlignLeft | Qt.AlignVCenter, name)
         p.setFont(f2)
-        p.setPen(QColor(DIM))
-        p.drawText(QRect(r.left() + 32, r.top() + 26, r.width() - 40, 18),
-                   Qt.AlignLeft | Qt.AlignVCenter,
-                   f"{index.data(ROLE_IP)}  ·  {tr(STATUS_TEXT.get(status, ''))}")
+        p.setPen(QColor(INK_SOFT))
+        p.drawText(QRectF(r.right() - 14 - word_w, r.top(), word_w + 2, r.height()),
+                   Qt.AlignLeft | Qt.AlignVCenter, word)
         p.restore()
+
+
+class QuietStatusBar(QStatusBar):
+    """Shows short confirmations only (nothing at idle), inset to line up with the content."""
+
+    def __init__(self):
+        super().__init__()
+        self.setSizeGripEnabled(False)
+        self.label = QLabel("")
+        self.label.setObjectName("Dim")
+        self.label.setContentsMargins(20, 0, 0, 0)
+        self.addWidget(self.label, 1)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(lambda: self.label.setText(""))
+
+    def showMessage(self, text, timeout=0):
+        self.label.setText(text)
+        self._timer.stop()
+        if timeout:
+            self._timer.start(timeout)
+
+    def clearMessage(self):
+        self.label.setText("")
 
 
 class _Reach(QObject):
@@ -91,7 +115,8 @@ class MainWindow(QMainWindow):
         mv = QVBoxLayout(main)
         mv.setContentsMargins(0, 0, 0, 0)
         mv.setSpacing(0)
-        mv.addWidget(self._build_topbar())
+        self.topbar = self._build_topbar()
+        mv.addWidget(self.topbar)
         self.stack = QStackedWidget()
         self.empty_page = self._build_empty_page()
         self.wall = VideoWall()
@@ -100,7 +125,7 @@ class MainWindow(QMainWindow):
         mv.addWidget(self.stack, 1)
         outer.addWidget(main, 1)
 
-        self.statusBar().showMessage(tr("Ready"))
+        self.setStatusBar(QuietStatusBar())
 
         # wall signals
         self.wall.tileClicked.connect(self._select)
@@ -152,16 +177,17 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self) -> QFrame:
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(270)
+        side.setFixedWidth(290)
         v = QVBoxLayout(side)
-        v.setContentsMargins(14, 16, 14, 12)
+        v.setContentsMargins(20, 22, 20, 12)
         v.setSpacing(10)
 
         brand = QHBoxLayout()
         logo = QLabel()
-        logo.setPixmap(app_pixmap(28))
+        logo.setPixmap(app_pixmap(34))
         name = QLabel(APP_NAME)
         name.setObjectName("Brand")
+        brand.setSpacing(10)
         brand.addWidget(logo)
         brand.addWidget(name)
         brand.addStretch(1)
@@ -170,18 +196,22 @@ class MainWindow(QMainWindow):
 
         self.btn_add = QPushButton("  " + tr("Add camera"))
         self.btn_add.setObjectName("Primary")
-        self.btn_add.setIcon(glyph_icon(G_ADD, "#ffffff"))
+        self.btn_add.setIcon(glyph_icon(G_ADD, INK))
+        self.btn_add.setMinimumHeight(46)
+        self.btn_add.setIconSize(QSize(20, 20))
         self.btn_add.setToolTip(tr("Add a camera by IP address (Ctrl+N)"))
         self.btn_add.setCursor(Qt.PointingHandCursor)
         self.btn_add.clicked.connect(self.add_camera)
         self.btn_scan = QPushButton("  " + tr("Scan network"))
         self.btn_scan.setIcon(glyph_icon(G_SEARCH))
+        self.btn_scan.setMinimumHeight(46)
+        self.btn_scan.setIconSize(QSize(20, 20))
         self.btn_scan.setToolTip(tr("Find cameras on your network automatically (Ctrl+F)"))
         self.btn_scan.setCursor(Qt.PointingHandCursor)
         self.btn_scan.clicked.connect(self.scan_network)
         v.addWidget(self.btn_add)
         v.addWidget(self.btn_scan)
-        v.addSpacing(10)
+        v.addSpacing(16)
 
         self.list_title = QLabel(tr("CAMERAS"))
         self.list_title.setObjectName("Section")
@@ -194,6 +224,7 @@ class MainWindow(QMainWindow):
         self.list.setDefaultDropAction(Qt.MoveAction)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.list.setMouseTracking(True)
         self.list.setToolTip(tr("Click to select, double-click to view.\nDrag to reorder. Right-click for options."))
         self.list.itemClicked.connect(lambda it: self._list_clicked(it.data(ROLE_ID)))
         self.list.itemDoubleClicked.connect(lambda it: self._toggle_focus(it.data(ROLE_ID), force=True))
@@ -202,12 +233,10 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence.Delete, self.list, self._delete_selected, context=Qt.WidgetShortcut)
         QShortcut(QKeySequence(Qt.Key_Return), self.list,
                   lambda: self._toggle_focus(self._selected_id(), force=True), context=Qt.WidgetShortcut)
-        v.addWidget(self.list, 1)
-
         self.list_empty = QLabel(tr("No cameras yet."))
         self.list_empty.setObjectName("Dim")
-        self.list_empty.setAlignment(Qt.AlignCenter)
         v.addWidget(self.list_empty)
+        v.addWidget(self.list, 1)
 
         foot = QHBoxLayout()
         snaps = QPushButton("  " + tr("Snapshots"))
@@ -220,14 +249,17 @@ class MainWindow(QMainWindow):
         lang.setObjectName("Flat")
         lang.setIcon(glyph_icon(G_GLOBE, DIM))
         lang.setToolTip(tr("Language"))
+        snaps.setIconSize(QSize(18, 18))
+        lang.setIconSize(QSize(18, 18))
         lang.setCursor(Qt.PointingHandCursor)
         lang.clicked.connect(lambda: self._language_menu(lang))
         ver = QLabel(f"v{APP_VERSION}")
         ver.setObjectName("Dim")
-        foot.addWidget(snaps)
+        foot.setContentsMargins(0, 0, 0, 0)
         foot.addWidget(lang)
         foot.addStretch(1)
         foot.addWidget(ver)
+        v.addWidget(snaps, 0, Qt.AlignLeft)
         v.addLayout(foot)
         self.sidebar = side
         return side
@@ -235,19 +267,20 @@ class MainWindow(QMainWindow):
     def _build_topbar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName("TopBar")
-        bar.setFixedHeight(54)
+        bar.setFixedHeight(84)
         h = QHBoxLayout(bar)
-        h.setContentsMargins(14, 0, 14, 0)
-        h.setSpacing(8)
+        h.setContentsMargins(22, 6, 20, 0)
+        h.setSpacing(10)
 
-        self.btn_back = flat_button(G_BACK, tr("Back to all cameras (Esc)"), 18)
+        self.btn_back = flat_button(G_BACK, tr("Back to all cameras (Esc)"), 26)
         self.btn_back.clicked.connect(lambda: self._toggle_focus(None))
         self.title = QLabel(tr("All cameras"))
         self.title.setObjectName("H2")
         self.subtitle = QLabel("")
-        self.subtitle.setObjectName("Dim")
+        self.subtitle.setObjectName("Sub")
         h.addWidget(self.btn_back)
         h.addWidget(self.title)
+        h.addSpacing(4)
         h.addWidget(self.subtitle)
         h.addStretch(1)
 
@@ -265,28 +298,21 @@ class MainWindow(QMainWindow):
         self.layout_group.setExclusive(True)
         self.layout_buttons = {}
         seg = QHBoxLayout()
-        seg.setSpacing(0)
+        seg.setSpacing(6)
+        seg.setContentsMargins(0, 0, 0, 0)
         options = [("auto", "Auto", tr("Fit all cameras (Ctrl+0)")),
                    ("1", "1", tr("One camera per page (Ctrl+1)")),
                    ("2", "2×2", tr("4 cameras per page (Ctrl+2)")),
                    ("3", "3×3", tr("9 cameras per page (Ctrl+3)")),
                    ("4", "4×4", tr("16 cameras per page (Ctrl+4)"))]
-        for i, (mode, text, tip) in enumerate(options):
+        for mode, text, tip in options:
             b = QPushButton(text)
             b.setObjectName("Seg")
             b.setCheckable(True)
             b.setToolTip(tip)
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)
-            radius = []
-            if i == 0:
-                radius.append("border-top-left-radius:6px;border-bottom-left-radius:6px;")
-            if i == len(options) - 1:
-                radius.append("border-top-right-radius:6px;border-bottom-right-radius:6px;")
-            if i > 0:
-                radius.append("border-left:none;")
-            if radius:
-                b.setStyleSheet("QPushButton{" + "".join(radius) + "}")
+            b.setMinimumHeight(38)
             b.clicked.connect(lambda _=False, m=mode: self._set_mode(m))
             self.layout_group.addButton(b)
             self.layout_buttons[mode] = b
@@ -296,8 +322,10 @@ class MainWindow(QMainWindow):
         h.addWidget(self.layout_seg)
         h.addSpacing(6)
 
-        self.btn_full = flat_button(G_FULLSCREEN, tr("Full screen (F11)"), 18)
+        self.btn_full = flat_button(G_FULLSCREEN, tr("Full screen (F11)"), 26)
         self.btn_full.clicked.connect(self.toggle_fullscreen)
+        for b in (self.btn_full, self.btn_back, self.btn_prev, self.btn_next):
+            b.setFixedSize(44, 44)
         h.addWidget(self.btn_full)
         return bar
 
@@ -306,7 +334,12 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(page)
         v.addStretch(1)
         icon = QLabel()
-        icon.setPixmap(glyph_icon(G_VIDEO, "#3a4252", 96).pixmap(96, 96))
+        pm = QPixmap(220, 160)
+        pm.fill(Qt.transparent)
+        painter = QPainter(pm)
+        draw_frame_icon(painter, QRectF(10, 4, 200, 150))
+        painter.end()
+        icon.setPixmap(pm)
         icon.setAlignment(Qt.AlignCenter)
         t = QLabel(tr("No cameras yet"))
         t.setObjectName("H1")
@@ -318,22 +351,27 @@ class MainWindow(QMainWindow):
         row.addStretch(1)
         scan = QPushButton("  " + tr("Scan network"))
         scan.setObjectName("Primary")
-        scan.setIcon(glyph_icon(G_SEARCH, "#ffffff"))
-        scan.setMinimumWidth(170)
+        scan.setIcon(glyph_icon(G_SEARCH, INK))
+        scan.setMinimumSize(190, 46)
+        scan.setIconSize(QSize(20, 20))
         scan.setCursor(Qt.PointingHandCursor)
         scan.clicked.connect(self.scan_network)
         add = QPushButton("  " + tr("Add by IP address"))
         add.setIcon(glyph_icon(G_ADD))
-        add.setMinimumWidth(170)
+        add.setMinimumSize(190, 46)
+        add.setIconSize(QSize(20, 20))
         add.setCursor(Qt.PointingHandCursor)
         add.clicked.connect(self.add_camera)
         row.addWidget(scan)
         row.addSpacing(8)
         row.addWidget(add)
         row.addStretch(1)
-        for w in (icon, t, s):
-            v.addWidget(w)
-        v.addSpacing(10)
+        v.addWidget(icon)
+        v.addSpacing(18)
+        v.addWidget(t)
+        v.addSpacing(4)
+        v.addWidget(s)
+        v.addSpacing(18)
         v.addLayout(row)
         v.addStretch(2)
         return page
@@ -376,7 +414,10 @@ class MainWindow(QMainWindow):
         cams = self.store.cameras
         if cams:
             live = sum(1 for c in cams if self._status(c.id) == "online")
-            if not self.wall.focus_id:
+            focus = self.wall.focus_id
+            if focus:
+                self.subtitle.setText(tr(STATUS_TEXT.get(self._status(focus), "")))
+            else:
                 self.subtitle.setText(tr("{live} of {total} live", live=live, total=len(cams)))
 
     def _update_topbar(self):
@@ -387,9 +428,11 @@ class MainWindow(QMainWindow):
         if focus:
             cam = self.store.get(focus)
             self.title.setText(cam.name if cam else "")
-            self.subtitle.setText(cam.ip if cam else "")
+            self.subtitle.setText(tr(STATUS_TEXT.get(self._status(focus), "")))
+            self.title.setToolTip(cam.ip if cam else "")
         else:
             self.title.setText(tr("All cameras") if has else tr("Welcome"))
+            self.title.setToolTip("")
             self.subtitle.setText("")
         pages = self.wall.page_count()
         multi = has and pages > 1 and not focus
@@ -446,14 +489,16 @@ class MainWindow(QMainWindow):
             self.sidebar.show()
             self.statusBar().show()
             self.showMaximized() if self._was_maximized else self.showNormal()
-            self.btn_full.setIcon(glyph_icon(G_FULLSCREEN, DIM))
+            self.btn_full.setIcon(glyph_icon(G_FULLSCREEN, TEXT))
+            self.topbar.show()
             self.btn_full.setToolTip(tr("Full screen (F11)"))
         else:
             self._was_maximized = self.isMaximized()
             self.sidebar.hide()
             self.statusBar().hide()
             self.showFullScreen()
-            self.btn_full.setIcon(glyph_icon(G_EXIT_FULLSCREEN, DIM))
+            self.btn_full.setIcon(glyph_icon(G_EXIT_FULLSCREEN, TEXT))
+            self.topbar.hide()
             self.btn_full.setToolTip(tr("Exit full screen (Esc)"))
 
     # ================================================================== status
@@ -582,20 +627,25 @@ class MainWindow(QMainWindow):
         self._select(cam_id)
         m = QMenu(self)
         focused = self.wall.focus_id == cam_id
-        m.addAction(glyph_icon(G_EXPAND), tr("Back to all cameras") if focused else tr("View this camera"),
+        m.addAction(glyph_icon(G_EXPAND, INK), tr("Back to all cameras") if focused else tr("View this camera"),
                     lambda: self._toggle_focus(cam_id))
         tile = self.wall.tile(cam_id)
-        snap = m.addAction(glyph_icon(G_CAMERA), tr("Take snapshot"), lambda: tile.snapshot() if tile else None)
+        snap = m.addAction(glyph_icon(G_CAMERA, INK), tr("Take snapshot"), lambda: tile.snapshot() if tile else None)
         snap.setEnabled(bool(tile and tile.isVisible() and tile.status == "online"))
-        rc = m.addAction(glyph_icon(G_REFRESH), tr("Reconnect"), lambda: tile.restart() if tile else None)
+        if tile:
+            muted = tile._muted
+            snd = m.addAction(glyph_icon(G_VOLUME if muted else G_MUTE, INK),
+                              tr("Turn sound on") if muted else tr("Turn sound off"), tile.toggle_mute)
+            snd.setEnabled(tile.status == "online")
+        rc = m.addAction(glyph_icon(G_REFRESH, INK), tr("Reconnect"), lambda: tile.restart() if tile else None)
         rc.setEnabled(bool(tile and tile.want_play))
         m.addSeparator()
-        m.addAction(glyph_icon(G_EDIT), tr("Edit…"), lambda: self.edit_camera(cam_id))
-        m.addAction(glyph_icon(G_GLOBE), tr("Open camera web page"),
+        m.addAction(glyph_icon(G_EDIT, INK), tr("Edit…"), lambda: self.edit_camera(cam_id))
+        m.addAction(glyph_icon(G_GLOBE, INK), tr("Open camera web page"),
                     lambda: QDesktopServices.openUrl(QUrl(f"http://{cam.ip}/")))
-        m.addAction(glyph_icon(G_COPY), tr("Copy stream URL"), lambda: self._copy_url(cam))
+        m.addAction(glyph_icon(G_COPY, INK), tr("Copy stream URL"), lambda: self._copy_url(cam))
         m.addSeparator()
-        m.addAction(glyph_icon(G_DELETE, "#f87171"), tr("Remove"), lambda: self.delete_camera(cam_id))
+        m.addAction(glyph_icon(G_DELETE, "#B3362B"), tr("Remove"), lambda: self.delete_camera(cam_id))
         m.exec(global_pos)
 
     def _copy_url(self, cam: Camera):

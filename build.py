@@ -106,6 +106,7 @@ def main():
         "--add-binary", f"{os.path.join(vlc_dir, 'libvlc.dll')}{sep}.",
         "--add-binary", f"{os.path.join(vlc_dir, 'libvlccore.dll')}{sep}.",
         "--add-data", f"{plugins}{sep}plugins",
+        "--add-data", f"{os.path.join(ROOT, 'app', 'fonts')}{sep}app/fonts",
         "--exclude-module", "tkinter",
         "--exclude-module", "PIL",
     ])
