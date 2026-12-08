@@ -1,23 +1,45 @@
-"""Colors, stylesheet, icon glyphs and the app icon."""
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QLinearGradient,
-                           QPainter, QPixmap)
+"""Visual world: "Family Photo Wall".
 
-BG = "#0f1115"
-PANEL = "#161a21"
-PANEL_2 = "#1b2029"
-BORDER = "#262c38"
-TEXT = "#e6e8eb"
-DIM = "#8b93a3"
-ACCENT = "#3b82f6"
-ACCENT_DARK = "#2563eb"
+The cameras hang like framed family photos on a painted wall: walnut frames, warm-white
+mats and a typed name card under each one. Colours, fonts, stylesheet, icons, app icon.
+"""
+import os
+import sys
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPen, QPixmap
+
+# ---------------------------------------------------------------- palette
+WALL = "#3A3F38"         # painted wall: main ground
+ALCOVE = "#2C302A"       # deeper wall: sidebar, status bar, inputs
+WALL_LIGHT = "#454B42"   # hover on the wall
+LINE = "#5C6358"         # outlines, dashed empty frames
+WALNUT = "#6B4A33"       # picture frames
+MAT = "#F4F1EA"          # frame mats, name cards, menus
+MAT_HOVER = "#FFFDF7"
+INK = "#1E2220"          # text on mats and cards
+INK_SOFT = "#575C55"     # secondary text on mats (6:1)
+AMBER = "#D9822B"        # selection, primary action
+AMBER_HOVER = "#E8954A"
+TEXT = "#F4F1EA"         # text on the wall
+DIM = "#B4B9AE"          # secondary text on the wall (5.9:1 on WALL)
+VIDEO_BG = "#1A1D19"     # inside an empty frame
+
+# Kept for older imports
+BG, PANEL, PANEL_2, BORDER, ACCENT, ACCENT_DARK = WALL, ALCOVE, ALCOVE, LINE, AMBER, AMBER
+
+OK_COLOR = "#7BD88F"
+ERR_COLOR = "#FFA79B"
 
 STATUS_COLORS = {
-    "online": "#22c55e",
-    "connecting": "#f59e0b",
-    "offline": "#ef4444",
-    "unknown": "#6b7280",
+    "online": "#3FAE5A",
+    "connecting": "#E0A030",
+    "offline": "#B0604F",   # muted brick: the ring shape already says offline
+    "unknown": "#8E948A",
 }
+
+UI_FONT = "Libre Franklin"
+CARD_FONT = "Courier Prime"
 
 # Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10) code points
 G_ADD = ""
@@ -39,9 +61,40 @@ G_NEXT = ""
 G_FOLDER = ""
 G_EXPAND = ""
 G_EYE = ""
+G_CHEVRON_DOWN = ""
 G_CHECK = ""
 
 _icon_family = None
+
+
+def _fonts_dir() -> str:
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        return os.path.join(base, "app", "fonts")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+
+
+def load_fonts():
+    """Register the bundled fonts (call once, after QApplication exists)."""
+    folder = _fonts_dir()
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if name.lower().endswith(".ttf"):
+                QFontDatabase.addApplicationFont(os.path.join(folder, name))
+
+
+def ui_font(pt: float = 10, weight=QFont.Normal) -> QFont:
+    f = QFont(UI_FONT)
+    f.setPointSizeF(pt)
+    f.setWeight(weight)
+    return f
+
+
+def card_font(pt: float = 11) -> QFont:
+    f = QFont(CARD_FONT)
+    f.setPointSizeF(pt)
+    f.setWeight(QFont.Bold)
+    return f
 
 
 def icon_family() -> str:
@@ -55,7 +108,7 @@ def icon_family() -> str:
 
 def glyph_icon(glyph: str, color: str = TEXT, size: int = 32) -> QIcon:
     icon = QIcon()
-    for c, mode in ((color, QIcon.Normal), (DIM, QIcon.Disabled)):
+    for c, mode in ((color, QIcon.Normal), (LINE, QIcon.Disabled)):
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
@@ -70,16 +123,57 @@ def glyph_icon(glyph: str, color: str = TEXT, size: int = 32) -> QIcon:
     return icon
 
 
-def dot_pixmap(color: str, size: int = 12) -> QPixmap:
+def draw_status_mark(p: QPainter, center: QPointF, radius: float, status: str):
+    """Status by shape as well as colour: solid = live, half = connecting, ring = offline."""
+    color = QColor(STATUS_COLORS.get(status, STATUS_COLORS["unknown"]))
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    rect = QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2)
+    if status == "online":
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(rect)
+    elif status == "connecting":
+        p.setPen(QPen(color, max(1.5, radius * 0.35)))
+        p.setBrush(Qt.NoBrush)
+        inset = radius * 0.17
+        p.drawEllipse(rect.adjusted(inset, inset, -inset, -inset))
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawPie(rect, 90 * 16, 180 * 16)
+    else:
+        p.setPen(QPen(color, max(1.5, radius * 0.4)))
+        p.setBrush(Qt.NoBrush)
+        inset = radius * 0.2
+        p.drawEllipse(rect.adjusted(inset, inset, -inset, -inset))
+    p.restore()
+
+
+def dot_pixmap(color_or_status: str, size: int = 12) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(color))
-    p.drawEllipse(1, 1, size - 2, size - 2)
+    status = color_or_status if color_or_status in STATUS_COLORS else "online"
+    draw_status_mark(p, QPointF(size / 2, size / 2), size / 2 - 1, status)
     p.end()
     return pm
+
+
+def draw_frame_icon(p: QPainter, r: QRectF):
+    """An empty walnut frame with its mat: used by the app icon and the empty wall."""
+    s = min(r.width(), r.height())
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(WALNUT))
+    p.drawRoundedRect(r, s * .06, s * .06)
+    mat = r.adjusted(s * .09, s * .09, -s * .09, -s * .09)
+    p.setBrush(QColor(MAT))
+    p.drawRect(mat)
+    win = mat.adjusted(s * .09, s * .09, -s * .09, -s * .09)
+    p.setBrush(QColor(VIDEO_BG))
+    p.drawRect(win)
+    p.restore()
 
 
 def app_pixmap(size: int) -> QPixmap:
@@ -87,22 +181,16 @@ def app_pixmap(size: int) -> QPixmap:
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    r = QRectF(0, 0, size, size).adjusted(size * .04, size * .04, -size * .04, -size * .04)
-    g = QLinearGradient(r.topLeft(), r.bottomRight())
-    g.setColorAt(0, QColor("#3b82f6"))
-    g.setColorAt(1, QColor("#1d4ed8"))
-    p.setBrush(g)
+    r = QRectF(0, 0, size, size).adjusted(size * .06, size * .1, -size * .06, -size * .1)
+    draw_frame_icon(p, r)
+    c = r.center()
     p.setPen(Qt.NoPen)
-    p.drawRoundedRect(r, size * .22, size * .22)
-    c = QPointF(size / 2, size / 2)
-    p.setBrush(QColor("#ffffff"))
-    p.drawEllipse(c, size * .27, size * .27)
-    p.setBrush(QColor("#0f172a"))
-    p.drawEllipse(c, size * .17, size * .17)
-    p.setBrush(QColor("#60a5fa"))
-    p.drawEllipse(c, size * .08, size * .08)
-    p.setBrush(QColor("#ef4444"))
-    p.drawEllipse(QPointF(size * .77, size * .23), size * .06, size * .06)
+    p.setBrush(QColor(MAT))
+    p.drawEllipse(c, size * .15, size * .15)
+    p.setBrush(QColor(INK))
+    p.drawEllipse(c, size * .09, size * .09)
+    p.setBrush(QColor(AMBER))
+    p.drawEllipse(QPointF(r.right() - size * .13, r.top() + size * .13), size * .055, size * .055)
     p.end()
     return pm
 
@@ -114,88 +202,102 @@ def app_icon() -> QIcon:
     return icon
 
 
+def apply_palette(app):
+    """Colours the stylesheet can't reach: placeholder text, highlights, links."""
+    from PySide6.QtGui import QPalette
+    pal = app.palette()
+    pal.setColor(QPalette.PlaceholderText, QColor("#A3A99D"))   # 5.6:1 on the input ground
+    pal.setColor(QPalette.Highlight, QColor(AMBER))
+    pal.setColor(QPalette.HighlightedText, QColor(INK))
+    pal.setColor(QPalette.Link, QColor(AMBER_HOVER))
+    app.setPalette(pal)
+
+
 def stylesheet() -> str:
     return f"""
-* {{ font-family: "Segoe UI"; font-size: 10pt; }}
-QMainWindow, QDialog, QWidget#Main {{ background: {BG}; color: {TEXT}; }}
+* {{ font-family: "{UI_FONT}", "Segoe UI"; font-size: 10.5pt; }}
+QMainWindow, QDialog, QWidget#Main {{ background: {WALL}; color: {TEXT}; }}
 QWidget {{ color: {TEXT}; }}
 QLabel {{ background: transparent; }}
 QLabel#Dim {{ color: {DIM}; }}
-QLabel#H1 {{ font-size: 16pt; font-weight: 600; }}
-QLabel#H2 {{ font-size: 12pt; font-weight: 600; }}
-QLabel#Section {{ color: {DIM}; font-size: 8pt; font-weight: 600; letter-spacing: 1px; }}
-QLabel#Brand {{ font-size: 13pt; font-weight: 700; }}
+QLabel#H1 {{ font-size: 17pt; font-weight: 800; }}
+QLabel#H2 {{ font-size: 21pt; font-weight: 800; }}
+QLabel#Sub {{ color: {DIM}; font-size: 13.5pt; font-weight: 600; }}
+QLabel#Section {{ color: {DIM}; font-size: 9pt; font-weight: 700; letter-spacing: 2px; }}
+QLabel#Brand {{ font-size: 17pt; font-weight: 800; }}
 
-QFrame#Sidebar {{ background: {PANEL}; border-right: 1px solid {BORDER}; }}
-QFrame#TopBar {{ background: {BG}; border-bottom: 1px solid {BORDER}; }}
+QFrame#Sidebar {{ background: {ALCOVE}; }}
+QFrame#TopBar {{ background: {WALL}; }}
 
 QPushButton {{
-    background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 6px;
-    padding: 7px 14px; color: {TEXT};
+    background: transparent; border: 2px solid {LINE}; border-radius: 9px;
+    padding: 8px 16px; color: {TEXT}; font-weight: 700;
 }}
-QPushButton:hover {{ background: #232a36; border-color: #334055; }}
-QPushButton:pressed {{ background: #1a1f28; }}
-QPushButton:disabled {{ color: #59606d; background: #15181e; }}
-QPushButton#Primary {{ background: {ACCENT_DARK}; border: 1px solid {ACCENT_DARK}; color: white; font-weight: 600; }}
-QPushButton#Primary:hover {{ background: {ACCENT}; border-color: {ACCENT}; }}
-QPushButton#Primary:disabled {{ background: #1e3a6e; color: #9fb4d8; }}
-QPushButton#Danger {{ background: #7f1d1d; border-color: #991b1b; color: white; }}
-QPushButton#Flat, QToolButton#Flat {{ background: transparent; border: none; padding: 5px; border-radius: 6px; }}
-QPushButton#Flat:hover, QToolButton#Flat:hover {{ background: #232a36; }}
-QPushButton#Seg {{ background: transparent; border: 1px solid {BORDER}; border-radius: 0; padding: 5px 11px; color: {DIM}; }}
-QPushButton#Seg:hover {{ color: {TEXT}; }}
-QPushButton#Seg:checked {{ background: {ACCENT_DARK}; border-color: {ACCENT_DARK}; color: white; }}
-QPushButton#SegFirst {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; }}
+QPushButton:hover {{ background: {WALL_LIGHT}; border-color: #7A8274; }}
+QPushButton:pressed {{ background: {ALCOVE}; }}
+QPushButton:focus {{ border-color: {AMBER}; }}
+QPushButton:disabled {{ color: #7E857A; border-color: #4A5047; }}
+QPushButton#Primary {{ background: {AMBER}; border: 2px solid {AMBER}; color: {INK}; }}
+QPushButton#Primary:hover {{ background: {AMBER_HOVER}; border-color: {AMBER_HOVER}; }}
+QPushButton#Primary:focus {{ border-color: {MAT}; }}
+QPushButton#Primary:disabled {{ background: #6E5236; border-color: #6E5236; color: #C9B9A6; }}
+QPushButton#Danger {{ background: #A8392F; border-color: #A8392F; color: white; }}
+QPushButton#Flat, QToolButton#Flat {{ background: transparent; border: none; padding: 6px; border-radius: 8px; color: {DIM}; font-weight: 600; }}
+QPushButton#Flat:hover, QToolButton#Flat:hover {{ background: {WALL_LIGHT}; color: {TEXT}; }}
+QToolButton#Flat:disabled {{ background: transparent; }}
+QPushButton#Seg {{ background: transparent; border: 2px solid {LINE}; border-radius: 8px; padding: 6px 13px; color: {DIM}; }}
+QPushButton#Seg:hover {{ color: {TEXT}; border-color: #7A8274; }}
+QPushButton#Seg:checked {{ background: {MAT}; border-color: {MAT}; color: {INK}; }}
 QPushButton#Slot {{
-    background: #0b0d11; border: 2px dashed #252b36; border-radius: 6px; color: #4b5363; font-size: 11pt;
+    background: transparent; border: 2px dashed {LINE}; border-radius: 4px; color: {DIM};
+    font-size: 12pt; font-weight: 700;
 }}
-QPushButton#Slot:hover {{ border-color: {ACCENT}; color: {ACCENT}; }}
+QPushButton#Slot:hover {{ border-color: {AMBER}; color: {MAT}; background: {WALL_LIGHT}; }}
 
 QToolButton {{ background: transparent; border: none; color: {TEXT}; }}
 
 QLineEdit, QSpinBox, QComboBox {{
-    background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 6px; padding: 6px 8px;
-    selection-background-color: {ACCENT_DARK};
+    background: {ALCOVE}; border: 2px solid {LINE}; border-radius: 8px; padding: 6px 8px;
+    selection-background-color: {AMBER}; selection-color: {INK};
 }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {AMBER}; }}
+QLineEdit {{ placeholder-text-color: #A3A99D; }}
 QLineEdit:read-only {{ color: {DIM}; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
-QComboBox QAbstractItemView {{ background: {PANEL_2}; border: 1px solid {BORDER}; selection-background-color: {ACCENT_DARK}; outline: none; }}
+QComboBox QAbstractItemView {{ background: {MAT}; color: {INK}; border: none; selection-background-color: {AMBER}; selection-color: {INK}; outline: none; }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; }}
 
 QListWidget#CamList {{ background: transparent; border: none; outline: none; }}
-QListWidget#CamList::item {{ border-radius: 6px; margin: 1px 0; }}
-QListWidget#CamList::item:hover {{ background: #1f2531; }}
-QListWidget#CamList::item:selected {{ background: #1d2f52; }}
+QListWidget#CamList::item {{ background: transparent; }}
 
 QTableWidget {{
-    background: {PANEL}; border: 1px solid {BORDER}; border-radius: 6px; gridline-color: transparent;
-    selection-background-color: #1d2f52; selection-color: {TEXT}; outline: none;
+    background: {ALCOVE}; border: none; border-radius: 8px; gridline-color: transparent;
+    selection-background-color: {WALL_LIGHT}; selection-color: {TEXT}; outline: none;
 }}
-QTableWidget::item {{ padding: 6px; border-bottom: 1px solid #1e232c; }}
+QTableWidget::item {{ padding: 6px; border-bottom: 1px solid {WALL}; }}
 QHeaderView::section {{
-    background: {PANEL_2}; color: {DIM}; border: none; border-bottom: 1px solid {BORDER};
-    padding: 7px 6px; font-weight: 600;
+    background: {ALCOVE}; color: {DIM}; border: none; border-bottom: 2px solid {LINE};
+    padding: 8px 6px; font-weight: 700;
 }}
-QProgressBar {{ background: {PANEL_2}; border: none; border-radius: 3px; height: 6px; }}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 3px; }}
+QProgressBar {{ background: {ALCOVE}; border: none; border-radius: 3px; height: 6px; }}
+QProgressBar::chunk {{ background: {AMBER}; border-radius: 3px; }}
 
-QFrame#Tile {{ background: #000; border: 1px solid {BORDER}; border-radius: 6px; }}
-QFrame#Tile[selected="true"] {{ border: 1px solid {ACCENT}; }}
-QFrame#TileHeader {{ background: {PANEL}; border: none; border-top-left-radius: 6px; border-top-right-radius: 6px; }}
-QLabel#TileName {{ font-weight: 600; }}
-QLabel#TileInfo {{ color: {DIM}; font-size: 8.5pt; }}
+QFrame#Frame {{ background: {WALNUT}; border: none; border-radius: 3px; }}
+QFrame#Frame[selected="true"] {{ background: {AMBER}; }}
+QFrame#Mat {{ background: {MAT}; border: none; }}
 
-QMenu {{ background: {PANEL_2}; border: 1px solid {BORDER}; padding: 4px; border-radius: 6px; }}
-QMenu::item {{ padding: 6px 22px 6px 10px; border-radius: 4px; }}
-QMenu::item:selected {{ background: {ACCENT_DARK}; }}
-QMenu::separator {{ height: 1px; background: {BORDER}; margin: 4px 6px; }}
+QMenu {{ background: {MAT}; color: {INK}; border: 1px solid #CFC9BB; padding: 5px; border-radius: 8px; }}
+QMenu::item {{ padding: 7px 24px 7px 10px; border-radius: 5px; color: {INK}; }}
+QMenu::item:selected {{ background: {AMBER}; color: {INK}; }}
+QMenu::item:disabled {{ color: #9A9789; }}
+QMenu::separator {{ height: 1px; background: #D9D3C4; margin: 4px 6px; }}
 QMenu::icon {{ padding-left: 6px; }}
-QToolTip {{ background: {PANEL_2}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px 6px; }}
-QStatusBar {{ background: {PANEL}; color: {DIM}; border-top: 1px solid {BORDER}; }}
+QToolTip {{ background: {MAT}; color: {INK}; border: 1px solid #CFC9BB; padding: 5px 8px; }}
+QStatusBar {{ background: {ALCOVE}; color: {DIM}; min-height: 26px; }}
 QStatusBar::item {{ border: none; }}
-QMessageBox {{ background: {BG}; }}
+QMessageBox {{ background: {WALL}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
-QScrollBar::handle:vertical {{ background: #2a303c; border-radius: 4px; min-height: 30px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 4px; min-height: 30px; margin: 2px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 """

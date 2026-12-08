@@ -14,10 +14,8 @@ from .config import Camera, Store
 from .presets import DETECT_ORDER, PRESETS, mask_url, preset_label, preset_paths
 from .rtsp import ProbeResult, describe_result, probe, tcp_open
 from .i18n import tr
-from .theme import DIM, G_EYE, glyph_icon
+from .theme import DIM, ERR_COLOR, G_CHEVRON_DOWN, G_EYE, G_NEXT, OK_COLOR, glyph_icon
 
-OK_COLOR = "#22c55e"
-ERR_COLOR = "#f87171"
 
 
 class _Bridge(QObject):
@@ -111,7 +109,9 @@ class CameraDialog(QDialog):
         root.addLayout(form)
 
         self.adv_btn = QToolButton()
-        self.adv_btn.setText("▸  " + tr("Advanced: stream paths"))
+        self.adv_btn.setText("  " + tr("Advanced: stream paths"))
+        self.adv_btn.setIcon(glyph_icon(G_NEXT, DIM))
+        self.adv_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.adv_btn.setCheckable(True)
         self.adv_btn.setStyleSheet(f"color: {DIM};")
         self.adv_btn.setCursor(Qt.PointingHandCursor)
@@ -198,7 +198,7 @@ class CameraDialog(QDialog):
 
     def _toggle_adv(self, on: bool):
         self.adv.setVisible(on)
-        self.adv_btn.setText(("▾" if on else "▸") + "  " + tr("Advanced: stream paths"))
+        self.adv_btn.setIcon(glyph_icon(G_CHEVRON_DOWN if on else G_NEXT, DIM))
         self.adjustSize()
 
     def _select_preset(self, key: str, fill: bool):
@@ -383,14 +383,14 @@ class ScanDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setFocusPolicy(Qt.NoFocus)
-        self.table.verticalHeader().setDefaultSectionSize(40)
+        self.table.verticalHeader().setDefaultSectionSize(52)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(2, QHeaderView.Stretch)
         hh.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(4, QHeaderView.Fixed)
-        self.table.setColumnWidth(4, 110)
+        self.table.setColumnWidth(4, 140)
         hh.setHighlightSections(False)
         root.addWidget(self.table, 1)
 
@@ -510,8 +510,8 @@ class ScanDialog(QDialog):
                 b = QPushButton(tr("Add"))
                 b.setObjectName("Primary")
                 b.setCursor(Qt.PointingHandCursor)
-                b.setStyleSheet("padding: 3px 18px;")
-                b.setMinimumWidth(80)
+                b.setStyleSheet("padding: 4px 14px;")
+                b.setMinimumSize(112, 36)
                 b.clicked.connect(lambda _=False, ip=d.ip: self._add_ip(ip))
                 lay.addWidget(b)
             self.table.setCellWidget(row, 4, cell)

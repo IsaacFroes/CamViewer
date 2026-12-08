@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T20:06:31+00:00",
+  "title": "Design System: CamViewer",
+  "extensions": {
+    "colorMeta": {
+      "wall": {
+        "role": "neutral",
+        "displayName": "Painted Wall",
+        "canonical": "#3A3F38",
+        "tonalRamp": [
+          "#1E201E",
+          "#3C3F3A",
+          "#596057",
+          "#768072",
+          "#959D92",
+          "#B4B9B3",
+          "#D3D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "alcove": {
+        "role": "neutral",
+        "displayName": "Alcove",
+        "canonical": "#2C302A",
+        "tonalRamp": [
+          "#1E201D",
+          "#3C403A",
+          "#596056",
+          "#778171",
+          "#969E91",
+          "#B5B9B2",
+          "#D3D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "wall-light": {
+        "role": "neutral",
+        "displayName": "Lit Wall",
+        "canonical": "#454B42",
+        "tonalRamp": [
+          "#1E201E",
+          "#3C403A",
+          "#596056",
+          "#778172",
+          "#969D92",
+          "#B5B9B2",
+          "#D3D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Pencil Line",
+        "canonical": "#5C6358",
+        "tonalRamp": [
+          "#1E201E",
+          "#3C3F3A",
+          "#5A6057",
+          "#778072",
+          "#969D92",
+          "#B5B9B3",
+          "#D4D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "line-hover": {
+        "role": "neutral",
+        "displayName": "Line Hover",
+        "canonical": "#7A8274",
+        "tonalRamp": [
+          "#1E201E",
+          "#3C3F3A",
+          "#5A5F57",
+          "#788073",
+          "#979D92",
+          "#B5B9B3",
+          "#D4D5D3",
+          "#F2F3F2"
+        ]
+      },
+      "walnut": {
+        "role": "neutral",
+        "displayName": "Walnut",
+        "canonical": "#6B4A33",
+        "tonalRamp": [
+          "#241E19",
+          "#4C3A2E",
+          "#765640",
+          "#A37250",
+          "#B89277",
+          "#C9B2A2",
+          "#DDD2CB",
+          "#F4F2F0"
+        ]
+      },
+      "mat": {
+        "role": "neutral",
+        "displayName": "Mat Paper",
+        "canonical": "#F4F1EA",
+        "tonalRamp": [
+          "#242119",
+          "#4A4230",
+          "#736543",
+          "#9E8855",
+          "#B4A37B",
+          "#C7BDA5",
+          "#DCD7CC",
+          "#F4F3F0"
+        ]
+      },
+      "mat-hover": {
+        "role": "neutral",
+        "displayName": "Fresh Paper",
+        "canonical": "#FFFDF7",
+        "tonalRamp": [
+          "#2F270E",
+          "#675213",
+          "#A78110",
+          "#EFB404",
+          "#F3C53C",
+          "#ECD17F",
+          "#EEE1BA",
+          "#F8F5EC"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Typewriter Ink",
+        "canonical": "#1E2220",
+        "tonalRamp": [
+          "#1E201F",
+          "#3A3F3D",
+          "#56605B",
+          "#728179",
+          "#929D98",
+          "#B2B9B6",
+          "#D2D6D4",
+          "#F2F3F2"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Faded Ink",
+        "canonical": "#575C55",
+        "tonalRamp": [
+          "#1E1F1E",
+          "#3C3E3B",
+          "#5A5E58",
+          "#777E75",
+          "#969B94",
+          "#B5B8B4",
+          "#D4D5D3",
+          "#F2F2F2"
+        ]
+      },
+      "amber": {
+        "role": "primary",
+        "displayName": "Lamp Amber",
+        "canonical": "#D9822B",
+        "tonalRamp": [
+          "#2A1F13",
+          "#5A3D20",
+          "#905B27",
+          "#CB7927",
+          "#D79858",
+          "#DCB690",
+          "#E6D4C2",
+          "#F6F2EE"
+        ]
+      },
+      "amber-hover": {
+        "role": "primary",
+        "displayName": "Amber Glow",
+        "canonical": "#E8954A",
+        "tonalRamp": [
+          "#2B1E12",
+          "#5D3B1C",
+          "#965821",
+          "#D5751E",
+          "#DF9450",
+          "#E0B48C",
+          "#E8D3C0",
+          "#F7F2EE"
+        ]
+      },
+      "dim": {
+        "role": "neutral",
+        "displayName": "Dim",
+        "canonical": "#B4B9AE",
+        "tonalRamp": [
+          "#1F201D",
+          "#3D403A",
+          "#5C6156",
+          "#7A8271",
+          "#989E91",
+          "#B6BAB2",
+          "#D4D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "placeholder": {
+        "role": "neutral",
+        "displayName": "Placeholder",
+        "canonical": "#A3A99D",
+        "tonalRamp": [
+          "#1F201E",
+          "#3D403A",
+          "#5B6056",
+          "#798172",
+          "#989E92",
+          "#B6B9B2",
+          "#D4D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "video-bg": {
+        "role": "neutral",
+        "displayName": "Dark Window",
+        "canonical": "#1A1D19",
+        "tonalRamp": [
+          "#1E201D",
+          "#3B403A",
+          "#586155",
+          "#758271",
+          "#949E91",
+          "#B4BAB2",
+          "#D3D6D2",
+          "#F2F3F2"
+        ]
+      },
+      "status-live": {
+        "role": "status",
+        "displayName": "Live Green",
+        "canonical": "#3FAE5A",
+        "tonalRamp": [
+          "#17261B",
+          "#295033",
+          "#387E49",
+          "#42B05D",
+          "#6DC381",
+          "#9CCFA9",
+          "#C8E0CE",
+          "#F0F5F1"
+        ]
+      },
+      "status-connecting": {
+        "role": "status",
+        "displayName": "Reconnecting Ochre",
+        "canonical": "#E0A030",
+        "tonalRamp": [
+          "#2B2212",
+          "#5C451E",
+          "#936A23",
+          "#D09122",
+          "#DBAA54",
+          "#DEC18D",
+          "#E7D9C1",
+          "#F7F3EE"
+        ]
+      },
+      "status-offline": {
+        "role": "status",
+        "displayName": "Muted Brick",
+        "canonical": "#B0604F",
+        "tonalRamp": [
+          "#251A18",
+          "#4D332D",
+          "#78483E",
+          "#A65C4D",
+          "#BA8175",
+          "#CBA8A1",
+          "#DECECA",
+          "#F4F1F0"
+        ]
+      },
+      "status-unknown": {
+        "role": "status",
+        "displayName": "Unchecked Grey",
+        "canonical": "#8E948A",
+        "tonalRamp": [
+          "#1E1F1E",
+          "#3C3F3B",
+          "#5A5E58",
+          "#787F74",
+          "#979C93",
+          "#B5B8B3",
+          "#D4D5D3",
+          "#F2F3F2"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#A8392F",
+        "tonalRamp": [
+          "#281715",
+          "#542925",
+          "#863831",
+          "#BC4237",
+          "#CB6C64",
+          "#D49C97",
+          "#E3C8C5",
+          "#F6EFEF"
+        ]
+      },
+      "ok-text": {
+        "role": "status",
+        "displayName": "OK Text",
+        "canonical": "#7BD88F",
+        "tonalRamp": [
+          "#162819",
+          "#265430",
+          "#328444",
+          "#39B955",
+          "#66C97B",
+          "#98D3A5",
+          "#C6E2CC",
+          "#EFF5F0"
+        ]
+      },
+      "err-text": {
+        "role": "status",
+        "displayName": "Error Text",
+        "canonical": "#FFA79B",
+        "tonalRamp": [
+          "#2F120E",
+          "#671D13",
+          "#A72210",
+          "#EF2004",
+          "#F3523C",
+          "#EC8C7F",
+          "#EEC0BA",
+          "#F8EEEC"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "'CamViewer' beside the 34px app icon at the top of the sidebar."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Header title: 'All cameras' or the focused camera's name."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles and the empty-state heading."
+      },
+      "subhead": {
+        "displayName": "Subhead",
+        "purpose": "Header count ('3 of 4 live') or focused camera status, in dim."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Global floor for all UI text; buttons at 700."
+      },
+      "label-section": {
+        "displayName": "Section label",
+        "purpose": "Uppercase 'CAMERAS (n)' list heading in the sidebar only."
+      },
+      "card-name": {
+        "displayName": "Typed card name",
+        "purpose": "Camera names on name cards only. 15pt in the sidebar; on the wall 18/17/14.5/12pt by density."
+      },
+      "card-status-word": {
+        "displayName": "Card status word",
+        "purpose": "Status word beside the name: 72% of the name size, min 9.5pt; 10pt in the sidebar."
+      }
+    },
+    "shadows": [
+      {
+        "name": "hanging-shadow",
+        "value": "0 7px 14px rgba(0,0,0,0.29)",
+        "purpose": "Painted by the wall widget behind every visible frame (14px spread in 2px rings, offset 7px down). Never over video, never on cards or controls."
+      }
+    ],
+    "motion": [],
+    "density": {
+      "focus": {
+        "frame": "5px",
+        "mat": "0",
+        "card": "56px",
+        "cardName": "18pt",
+        "gap": "0",
+        "iconButton": "44px / 28px icon"
+      },
+      "large": {
+        "frame": "8px",
+        "mat": "12px",
+        "card": "52px",
+        "cardName": "17pt",
+        "gap": "32px",
+        "iconButton": "44px / 28px icon",
+        "when": "<= 4 per page"
+      },
+      "medium": {
+        "frame": "6px",
+        "mat": "8px",
+        "card": "44px",
+        "cardName": "14.5pt",
+        "gap": "24px",
+        "iconButton": "40px / 24px icon",
+        "when": "<= 9 per page"
+      },
+      "small": {
+        "frame": "4px",
+        "mat": "5px",
+        "card": "36px",
+        "cardName": "12pt",
+        "gap": "16px",
+        "iconButton": "40px / 24px icon",
+        "when": "> 9 per page"
+      },
+      "captionGap": "10px",
+      "rowGap": "gap - 6px, min 10px",
+      "wallMargin": "8px (12px focus)"
+    },
+    "statusMarks": {
+      "online": "solid disc + 'Live'",
+      "connecting": "filled left half inside a ring + 'Connecting'",
+      "offline": "hollow ring + 'Offline'",
+      "unknown": "hollow grey ring + 'Not checked'"
+    },
+    "platform": {
+      "toolkit": "PySide6 / Qt Widgets, QSS stylesheet in app/theme.py",
+      "videoConstraint": "libVLC renders into native child windows; Qt cannot paint over the video rectangle. All overlays sit outside it.",
+      "iconFont": "Segoe Fluent Icons (Windows 11) / Segoe MDL2 Assets (Windows 10), rendered to pixmaps via glyph_icon()",
+      "units": "Font sizes in Qt points (10.5pt = 14px at 96 dpi)."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Amber Add camera: the single primary action per surface.",
+      "html": "<button class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M8 2v12M2 8h12\" stroke=\"currentColor\" stroke-width=\"1.6\"/></svg><span>Add camera</span></button>",
+      "css": ".ds-btn-primary{font-family:'Libre Franklin','Segoe UI',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:250px;height:46px;padding:8px 16px;background:#D9822B;color:#1E2220;border:2px solid #D9822B;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer}.ds-btn-primary:hover{background:#E8954A;border-color:#E8954A}.ds-btn-primary:focus-visible{outline:none;border-color:#F4F1EA}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary actions such as Scan network, Cancel, Test connection.",
+      "html": "<div class=\"ds-wall\"><button class=\"ds-btn-outline\">Scan network</button></div>",
+      "css": ".ds-wall{background:#2C302A;padding:16px}.ds-btn-outline{font-family:'Libre Franklin','Segoe UI',sans-serif;min-width:250px;height:46px;padding:8px 16px;background:transparent;color:#F4F1EA;border:2px solid #5C6358;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer}.ds-btn-outline:hover{background:#454B42;border-color:#7A8274}.ds-btn-outline:active{background:#2C302A}.ds-btn-outline:focus-visible{outline:none;border-color:#D9822B}"
+    },
+    {
+      "name": "Layout Segments",
+      "kind": "nav",
+      "refersTo": "segment",
+      "description": "Grid layout choice in the header; checked segment becomes a mat card.",
+      "html": "<div class=\"ds-seg-row\"><button class=\"ds-seg ds-seg-on\">Auto</button><button class=\"ds-seg\">1</button><button class=\"ds-seg\">2×2</button><button class=\"ds-seg\">3×3</button><button class=\"ds-seg\">4×4</button></div>",
+      "css": ".ds-seg-row{display:flex;gap:6px;background:#3A3F38;padding:16px}.ds-seg{font-family:'Libre Franklin','Segoe UI',sans-serif;height:38px;padding:6px 13px;background:transparent;color:#B4B9AE;border:2px solid #5C6358;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer}.ds-seg:hover{color:#F4F1EA;border-color:#7A8274}.ds-seg-on,.ds-seg-on:hover{background:#F4F1EA;border-color:#F4F1EA;color:#1E2220}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Dialog fields on the alcove ground; amber border on focus.",
+      "html": "<div class=\"ds-dlg\"><input class=\"ds-input\" placeholder=\"e.g. Front door\"></div>",
+      "css": ".ds-dlg{background:#3A3F38;padding:16px}.ds-input{font-family:'Libre Franklin','Segoe UI',sans-serif;width:280px;padding:6px 8px;background:#2C302A;color:#F4F1EA;border:2px solid #5C6358;border-radius:8px;font-size:14px}.ds-input::placeholder{color:#A3A99D}.ds-input:focus-visible{outline:none;border-color:#D9822B}"
+    },
+    {
+      "name": "Sidebar Name Card",
+      "kind": "nav",
+      "refersTo": "name-card-sidebar",
+      "description": "Camera list row drawn as the camera's name card; selected gets a 3px amber outline.",
+      "html": "<div class=\"ds-alcove\"><div class=\"ds-row ds-row-sel\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"#3FAE5A\"/></svg><b>Portão</b><span>Live</span></div><div class=\"ds-row\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"4.15\" fill=\"none\" stroke=\"#E0A030\" stroke-width=\"1.75\"/><path d=\"M6 1 A5 5 0 0 0 6 11 Z\" fill=\"#E0A030\"/></svg><b>Quintal</b><span>Connecting</span></div><div class=\"ds-row\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"4\" fill=\"none\" stroke=\"#B0604F\" stroke-width=\"2\"/></svg><b>Sala</b><span>Offline</span></div></div>",
+      "css": ".ds-alcove{background:#2C302A;padding:16px;width:250px;display:flex;flex-direction:column;gap:8px}.ds-row{display:flex;align-items:center;gap:12px;height:54px;padding:0 14px 0 12px;background:#F4F1EA;border-radius:3px;cursor:pointer;box-sizing:border-box}.ds-row:hover{background:#FFFDF7}.ds-row-sel{outline:3px solid #D9822B;outline-offset:-3px}.ds-row b{font-family:'Courier Prime','Courier New',monospace;font-weight:700;font-size:20px;color:#1E2220;flex:1}.ds-row span{font-family:'Libre Franklin','Segoe UI',sans-serif;font-size:13px;font-weight:600;color:#575C55}"
+    },
+    {
+      "name": "Framed Camera Tile",
+      "kind": "card",
+      "refersTo": "frame",
+      "description": "Signature: walnut frame, mat, video window, hanging shadow and the typed name card centred below (large density).",
+      "html": "<div class=\"ds-wallbg\"><div class=\"ds-tile\"><div class=\"ds-frame\"><div class=\"ds-mat\"><div class=\"ds-video\"></div></div></div><div class=\"ds-card\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"5\" fill=\"#3FAE5A\"/></svg><b>Garagem</b><span>Live</span></div></div><div class=\"ds-tile\"><div class=\"ds-frame ds-frame-sel\"><div class=\"ds-mat\"><div class=\"ds-video ds-msg\">Connecting…</div></div></div><div class=\"ds-card\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\"><circle cx=\"6\" cy=\"6\" r=\"4.15\" fill=\"none\" stroke=\"#E0A030\" stroke-width=\"1.75\"/><path d=\"M6 1 A5 5 0 0 0 6 11 Z\" fill=\"#E0A030\"/></svg><b>Quintal</b><span>Connecting</span></div></div></div>",
+      "css": ".ds-wallbg{background:#3A3F38;padding:24px;display:flex;gap:32px}.ds-tile{display:flex;flex-direction:column;align-items:center;gap:10px}.ds-frame{background:#6B4A33;padding:8px;border-radius:3px;box-shadow:0 7px 14px rgba(0,0,0,.29)}.ds-frame-sel{background:#D9822B}.ds-mat{background:#F4F1EA;padding:12px}.ds-video{width:240px;height:150px;background:linear-gradient(#7F93A6 45%,#4E5C3E 45%)}.ds-msg{font-family:'Libre Franklin','Segoe UI',sans-serif;background:#1A1D19;color:#F4F1EA;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center}.ds-card{display:flex;align-items:center;gap:12px;height:44px;padding:0 20px;background:#F4F1EA;border-radius:3px;cursor:pointer}.ds-card b{font-family:'Courier Prime','Courier New',monospace;font-weight:700;font-size:20px;color:#1E2220}.ds-card span{font-family:'Libre Franklin','Segoe UI',sans-serif;font-size:15px;font-weight:600;color:#575C55}"
+    },
+    {
+      "name": "Empty Slot",
+      "kind": "custom",
+      "refersTo": "empty-slot",
+      "description": "Dashed empty frame on the wall that adds a camera.",
+      "html": "<div class=\"ds-wallbg2\"><button class=\"ds-slot\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M8 2v12M2 8h12\" stroke=\"currentColor\" stroke-width=\"1.6\"/></svg><span>Add camera</span></button></div>",
+      "css": ".ds-wallbg2{background:#3A3F38;padding:24px}.ds-slot{font-family:'Libre Franklin','Segoe UI',sans-serif;width:280px;height:190px;display:flex;align-items:center;justify-content:center;gap:10px;background:transparent;color:#B4B9AE;border:2px dashed #5C6358;border-radius:4px;font-size:16px;font-weight:700;cursor:pointer}.ds-slot:hover{border-color:#D9822B;color:#F4F1EA;background:#454B42}"
+    },
+    {
+      "name": "Context Menu",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "Right-click menu on mat paper; hovered item amber.",
+      "html": "<div class=\"ds-menu\"><div class=\"ds-mi\">View this camera</div><div class=\"ds-mi\">Take snapshot</div><div class=\"ds-sep\"></div><div class=\"ds-mi\">Edit…</div><div class=\"ds-sep\"></div><div class=\"ds-mi ds-mi-danger\">Remove</div></div>",
+      "css": ".ds-menu{font-family:'Libre Franklin','Segoe UI',sans-serif;width:220px;background:#F4F1EA;color:#1E2220;border:1px solid #CFC9BB;border-radius:8px;padding:5px;font-size:14px}.ds-mi{padding:7px 24px 7px 10px;border-radius:5px;cursor:pointer}.ds-mi:hover{background:#D9822B}.ds-mi-danger{color:#B3362B}.ds-sep{height:1px;background:#D9D3C4;margin:4px 6px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Family Photo Wall",
+    "overview": "The cameras hang like the family's framed photos: the house, live, on its own wall. Every camera is a walnut frame around a warm-white mat, with a typed name card hung centred beneath it, on a mid-dark painted olive-grey wall. The sidebar is a deeper alcove of that same wall, and its camera list repeats the name cards so the list and the wall read as one object. The system deliberately refuses the category's look: no black NVR grid, no thin chrome title strips over the video, no security-console greens and reds.\n\nDensity is calm and generous: large text and 44px targets for older, non-technical family members, readable from a sofa a few metres away. Colour is restrained to wall, wood, paper and one amber; amber means \"this one\" (selection) and \"do this\" (the primary action), nothing else. Video is always the brightest thing in the room.\n\nThis is a native Windows Qt (PySide6) app. Live video is drawn by libVLC into native child windows, so nothing Qt paints can ever sit on top of a video rectangle. Every label, status and control lives on the frame, mat, card or wall around the picture.",
+    "keyCharacteristics": [
+      "Painted-wall ground, walnut frames, warm-white mats, typed paper name cards.",
+      "One accent (amber) for selection and the primary action only.",
+      "Status always as shape plus word: solid, half, ring.",
+      "Typewriter (Courier Prime Bold) for camera names; Libre Franklin for every other word.",
+      "Nothing ever painted over the video; all chrome sits beside it.",
+      "Generous sizes: 10.5pt body floor, 44px icon targets, 46px main buttons."
+    ],
+    "rules": [
+      {
+        "name": "The One Lamp Rule",
+        "body": "Amber is the only accent. It marks the one selected camera and the one primary action on a surface; never decoration, never a second meaning.",
+        "section": "colors"
+      },
+      {
+        "name": "The Brightest Thing Rule",
+        "body": "Grounds stay mid-dark (wall, alcove) so live video is always the brightest thing in view, without glare at night. Do not lighten the wall.",
+        "section": "colors"
+      },
+      {
+        "name": "The Typed Name Rule",
+        "body": "Courier Prime is reserved for camera names on name cards. Every other word, including status words, is Libre Franklin.",
+        "section": "typography"
+      },
+      {
+        "name": "The Density Table Rule",
+        "body": "Frame, mat, card and gap sizes come only from the density table; never size a tile by hand.",
+        "section": "layout"
+      },
+      {
+        "name": "The Behind-Not-Over Rule",
+        "body": "Depth is painted behind a frame, never over it. Qt cannot draw on top of native video, so shadows, badges and overlays never enter the video rectangle.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** hang every camera in a walnut frame with a mat and a typed name card underneath, sized from the density table.",
+      "**Do** show status as shape plus word: solid Live, half Connecting, ring Offline.",
+      "**Do** keep every label, control and message outside the video rectangle: on the card, the mat, the wall or the inside of an empty frame before video starts.",
+      "**Do** keep tile actions visible at all times; 44px targets for icon buttons, 46px for main buttons.",
+      "**Do** use amber for the selected camera and the single primary action only.",
+      "**Do** send every visible string through `tr()` and check it in Portuguese, the first language of the household."
+    ],
+    "donts": [
+      "**Don't** paint anything over live video (badges, timestamps, hover toolbars, gradients): native libVLC windows sit above Qt paint.",
+      "**Don't** convey status by colour alone, or use alarm red and saturated security-console green on the wall.",
+      "**Don't** add a second accent colour or use amber decoratively.",
+      "**Don't** set camera names in Libre Franklin, or use Courier Prime for anything other than camera names.",
+      "**Don't** hide controls behind hover.",
+      "**Don't** return to a black NVR grid with thin title strips; the ground is the painted wall."
+    ]
+  }
+}

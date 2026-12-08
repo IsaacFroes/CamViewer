@@ -34,10 +34,11 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("CamViewer")
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
-
     from app import theme
+    theme.load_fonts()
+    app.setFont(QFont(theme.UI_FONT, 10))
     app.setStyleSheet(theme.stylesheet())
+    theme.apply_palette(app)
     app.setWindowIcon(theme.app_icon())
 
     from app import i18n
