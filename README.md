@@ -1,0 +1,63 @@
+# CamViewer
+
+A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
+
+## Using it
+
+- **Scan network**: finds cameras automatically (ONVIF, XMEye and a port scan of your local network). Click **Add** next to one and enter its password.
+- **Add camera**: enter the IP address, username and password. If you don't know the brand, click **Auto-detect**. **Test connection** checks the login before you save.
+- **Grid**: choose *Auto*, *1*, *2×2*, *3×3* or *4×4* at the top right. Use the arrows (or PgUp/PgDn) when there are more cameras than fit on a page. Empty slots have an *Add camera* button.
+- **One camera**: double-click a camera (in the grid or the list), or use the expand button on its title bar. Esc goes back to the grid.
+- **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
+- **Drag** cameras in the list to reorder them.
+- Cameras reconnect automatically if they drop.
+- **Language**: English or Português (Brasil). Click the globe at the bottom of the sidebar. The first time it runs, it follows the Windows language.
+- If one camera answers on two IP addresses, the scan lists it once and notes the other address.
+
+The grid uses each camera's low-quality *sub stream* to save bandwidth. The single-camera view switches to the full-quality *main stream*.
+
+| Shortcut | Action |
+|---|---|
+| Ctrl+N | Add camera |
+| Ctrl+F | Scan network |
+| Ctrl+S | Snapshot of the selected camera |
+| Ctrl+0 … Ctrl+4 | Layout: Auto, 1, 2×2, 3×3, 4×4 |
+| F11 / Esc | Full screen / back |
+| Delete | Remove the selected camera |
+
+**Files**
+- Camera list: `%APPDATA%\CamViewer\cameras.json`. Passwords are encrypted with Windows DPAPI, so they only work for the same Windows user on the same PC.
+- Snapshots: `Pictures\CamViewer`
+
+## Installing on another computer
+
+Copy `dist\CamViewer-1.1.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+
+The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
+
+## Building from source
+
+Needs Python 3.12 and 64-bit VLC installed on the build PC. VLC's engine is copied into the app.
+
+```
+pip install -r requirements.txt
+python main.py        # run from source
+python build.py       # build dist\CamViewer\ and the portable zip
+```
+
+## Code layout
+
+| File | What it does |
+|---|---|
+| `main.py` | Starts the app; points to the bundled libVLC when packaged |
+| `app/mainwindow.py` | Window, sidebar camera list, toolbar, menus |
+| `app/video.py` | Video tiles (libVLC), auto-reconnect, snapshots, grid layout |
+| `app/dialogs.py` | Add/Edit camera dialog (test + auto-detect), Scan dialog |
+| `app/discovery.py` | Network scan: ONVIF WS-Discovery, XMEye broadcast, port sweep |
+| `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
+| `app/presets.py` | Brand presets and their RTSP URL formats |
+| `app/config.py`, `app/secure.py` | Saved cameras and password encryption |
+| `app/theme.py` | Colors, stylesheet, icons |
+| `app/i18n.py` | Translations (English, Portuguese). Add a language by adding a dictionary |
+
+To support a new brand, add a line to `PRESETS` in `app/presets.py`.

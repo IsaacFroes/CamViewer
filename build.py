@@ -1,0 +1,124 @@
+"""Build a standalone Windows app: dist/CamViewer/CamViewer.exe and a portable zip.
+
+Bundles Python, Qt and the libVLC video engine (taken from the installed 64-bit VLC),
+so the target computer needs nothing installed.
+
+    python build.py
+"""
+import os
+import shutil
+import subprocess
+import sys
+import winreg
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+BUILD = os.path.join(ROOT, "build")
+DIST = os.path.join(ROOT, "dist")
+NAME = "CamViewer"
+
+# VLC plugin folders the app never uses (GUIs, scripting, streaming/recording output, visualizers).
+SKIP_PLUGIN_DIRS = {"gui", "lua", "skins2", "visualization", "video_splitter", "services_discovery",
+                    "access_output", "stream_out", "mux", "meta_engine"}
+
+
+def find_vlc() -> str:
+    for key in (r"SOFTWARE\VideoLAN\VLC", r"SOFTWARE\WOW6432Node\VideoLAN\VLC"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+                path = winreg.QueryValueEx(k, "InstallDir")[0]
+                if os.path.exists(os.path.join(path, "libvlc.dll")):
+                    return path
+        except OSError:
+            pass
+    default = r"C:\Program Files\VideoLAN\VLC"
+    if os.path.exists(os.path.join(default, "libvlc.dll")):
+        return default
+    sys.exit("64-bit VLC not found. Install it from https://www.videolan.org/ and run again.")
+
+
+def stage_plugins(vlc_dir: str) -> str:
+    dst = os.path.join(BUILD, "vlc_plugins")
+    shutil.rmtree(dst, ignore_errors=True)
+    src = os.path.join(vlc_dir, "plugins")
+    for name in os.listdir(src):
+        path = os.path.join(src, name)
+        if os.path.isdir(path) and name not in SKIP_PLUGIN_DIRS:
+            shutil.copytree(path, os.path.join(dst, name))
+    cache_gen = os.path.join(vlc_dir, "vlc-cache-gen.exe")
+    if os.path.exists(cache_gen):  # pre-built plugin cache = faster start-up
+        subprocess.run([cache_gen, dst], check=False, capture_output=True)
+    return dst
+
+
+def make_icon() -> str:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    sys.path.insert(0, ROOT)
+    from PySide6.QtWidgets import QApplication
+    from app.theme import app_pixmap
+    _app = QApplication.instance() or QApplication([])
+    png = os.path.join(BUILD, "icon.png")
+    ico = os.path.join(BUILD, "icon.ico")
+    app_pixmap(256).save(png)
+    try:
+        from PIL import Image
+        Image.open(png).save(ico, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    except ImportError:
+        app_pixmap(256).save(ico, "ICO")
+    return ico
+
+
+# Qt parts the app doesn't use (QML/Quick, PDF, software OpenGL, translations).
+PRUNE = ["opengl32sw.dll", "Qt6Quick.dll", "Qt6Qml.dll", "Qt6QmlModels.dll", "Qt6QmlMeta.dll",
+         "Qt6QmlWorkerScript.dll", "Qt6Pdf.dll", "Qt6VirtualKeyboard.dll", "translations",
+         os.path.join("plugins", "imageformats", "qpdf.dll"),
+         os.path.join("plugins", "platforminputcontexts"),
+         os.path.join("plugins", "networkinformation")]
+
+
+def prune(qt_dir: str):
+    for rel in PRUNE:
+        path = os.path.join(qt_dir, rel)
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+        elif os.path.exists(path):
+            os.remove(path)
+
+
+def main():
+    os.makedirs(BUILD, exist_ok=True)
+    vlc_dir = find_vlc()
+    print(f"Using VLC from: {vlc_dir}")
+    plugins = stage_plugins(vlc_dir)
+    icon = make_icon()
+
+    import PyInstaller.__main__
+    sep = os.pathsep
+    PyInstaller.__main__.run([
+        os.path.join(ROOT, "main.py"),
+        "--name", NAME,
+        "--windowed",
+        "--noconfirm",
+        "--clean",
+        "--icon", icon,
+        "--distpath", DIST,
+        "--workpath", os.path.join(BUILD, "pyinstaller"),
+        "--specpath", BUILD,
+        "--add-binary", f"{os.path.join(vlc_dir, 'libvlc.dll')}{sep}.",
+        "--add-binary", f"{os.path.join(vlc_dir, 'libvlccore.dll')}{sep}.",
+        "--add-data", f"{plugins}{sep}plugins",
+        "--exclude-module", "tkinter",
+        "--exclude-module", "PIL",
+    ])
+
+    out = os.path.join(DIST, NAME)
+    prune(os.path.join(out, "_internal", "PySide6"))
+    from app import APP_VERSION
+    zip_base = os.path.join(DIST, f"{NAME}-{APP_VERSION}-win64-portable")
+    shutil.make_archive(zip_base, "zip", DIST, NAME)
+    size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
+    print(f"\nApp folder: {out}  ({size / 1e6:.0f} MB)")
+    print(f"Portable zip: {zip_base}.zip  ({os.path.getsize(zip_base + '.zip') / 1e6:.0f} MB)")
+
+
+if __name__ == "__main__":
+    main()
