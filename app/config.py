@@ -32,6 +32,8 @@ class Camera:
     preset: str = "xmeye"
     main_path: str = ""
     sub_path: str = ""
+    flip_pan: bool = False          # PTZ: camera turns the opposite way to the arrows
+    light_view: bool = False        # single-camera view uses the lighter sub stream
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def url(self, sub: bool = False) -> str:

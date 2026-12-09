@@ -2,10 +2,10 @@
 import os
 import threading
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication,
                            QKeySequence, QPainter, QPen, QPixmap, QShortcut)
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QButtonGroup, QFrame, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QStackedWidget, QStatusBar, QStyle, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
@@ -14,6 +14,7 @@ from . import APP_NAME, APP_VERSION
 from .config import Camera, Store, snapshots_dir
 from .dialogs import CameraDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
+from .ptz import PtzPanel
 from .rtsp import tcp_open
 from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_COPY, G_DELETE, G_EDIT,
                     G_EXIT_FULLSCREEN, G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_NEXT, G_PREV,
@@ -122,7 +123,18 @@ class MainWindow(QMainWindow):
         self.wall = VideoWall()
         self.stack.addWidget(self.empty_page)
         self.stack.addWidget(self.wall)
-        mv.addWidget(self.stack, 1)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 12, 12)
+        row.setSpacing(4)
+        row.addWidget(self.stack, 1)
+        self.ptz_cache: dict = {}
+        self.ptz_panel = PtzPanel()
+        self.ptz_panel.hide()
+        self.ptz_panel.availabilityChanged.connect(
+            lambda on: self.ptz_panel.setVisible(on and bool(self.wall.focus_id)))
+        self.ptz_panel.cameraEdited.connect(lambda _cam: self.store.save())
+        row.addWidget(self.ptz_panel)
+        mv.addLayout(row, 1)
         outer.addWidget(main, 1)
 
         self.setStatusBar(QuietStatusBar())
@@ -134,8 +146,11 @@ class MainWindow(QMainWindow):
         self.wall.tileContext.connect(self._show_menu)
         self.wall.statusChanged.connect(self._on_tile_status)
         self.wall.snapshotTaken.connect(self._on_snapshot)
+        self.wall.lightChanged.connect(self._on_light_changed)
         self.wall.addRequested.connect(self.add_camera)
         self.wall.layoutChanged.connect(self._update_topbar)
+        self.wall.layoutChanged.connect(self._update_ptz)
+        QApplication.instance().installEventFilter(self)
 
         # periodic reachability check for cameras that aren't playing
         self._reach = _Reach(self)
@@ -470,6 +485,31 @@ class MainWindow(QMainWindow):
             self._select(cam_id)
             self.wall.set_focus(cam_id)
 
+    def _on_light_changed(self, cid: str, light: bool, auto: bool):
+        self.store.save()
+        cam = self.store.get(cid)
+        name = cam.name if cam else ""
+        if auto:
+            msg = tr("Weak connection: {name} now uses the light picture (click SD for the sharp picture again).", name=name)
+        elif light:
+            msg = tr("{name}: light picture, quicker on a weak connection.", name=name)
+        else:
+            msg = tr("{name}: sharp picture.", name=name)
+        self.statusBar().showMessage(msg, 8000)
+
+    def _update_ptz(self):
+        focus = self.wall.focus_id
+        if focus != self.ptz_panel.cam_id:
+            self.ptz_panel.set_camera(self.store.get(focus) if focus else None, self.ptz_cache)
+
+    def eventFilter(self, obj, e):
+        # arrow keys / + / - move the camera while it is shown alone (not while typing)
+        t = e.type()
+        if t in (QEvent.KeyPress, QEvent.KeyRelease) and self.wall.focus_id and self.isActiveWindow()                 and not e.isAutoRepeat() and not isinstance(QApplication.focusWidget(), QLineEdit):
+            if self.ptz_panel.key_move(e.key(), t == QEvent.KeyPress):
+                return True
+        return super().eventFilter(obj, e)
+
     def _set_mode(self, mode: str):
         self.wall.set_mode(mode)
         b = self.layout_buttons.get(mode)
@@ -578,6 +618,9 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is rm:
             self.store.remove(cam_id)
+            ctrl = self.ptz_cache.pop(cam_id, None)
+            if ctrl:
+                ctrl.close()
             self.tile_status.pop(cam_id, None)
             self.reach_status.pop(cam_id, None)
             self.refresh()
@@ -669,6 +712,10 @@ class MainWindow(QMainWindow):
 
     # ================================================================== close
     def closeEvent(self, e):
+        QApplication.instance().removeEventFilter(self)
+        self.ptz_panel.set_camera(None, self.ptz_cache)
+        for ctrl in self.ptz_cache.values():
+            ctrl.close()
         self.reach_timer.stop()
         self.store.settings["geometry"] = bytes(self.saveGeometry()).hex()
         self.store.settings["layout"] = self.wall.mode
