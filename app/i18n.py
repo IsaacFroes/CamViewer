@@ -90,6 +90,7 @@ PT = {
     "No signal from {ip}": "Sem sinal de {ip}",
     "No signal": "Sem sinal",
     "Move camera": "Mover câmera",
+    "Found {name} at its new address {ip}.": "{name} foi encontrada no novo endereço {ip}.",
     "Swap left and right": "Trocar esquerda e direita",
     "Turn this on if the camera moves the opposite way to the arrows.": "Ligue se a câmera se mover para o lado contrário das setas.",
     "Light picture: quicker on a weak connection. Click for the sharp picture.": "Imagem leve: mais rápida em conexão fraca. Clique para a imagem nítida.",

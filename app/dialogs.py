@@ -113,7 +113,7 @@ class CameraDialog(QDialog):
         self.adv_btn.setIcon(glyph_icon(G_NEXT, DIM))
         self.adv_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.adv_btn.setCheckable(True)
-        self.adv_btn.setStyleSheet(f"color: {DIM};")
+        self.adv_btn.setStyleSheet(f"QToolButton {{ color: {DIM}; }}")
         self.adv_btn.setCursor(Qt.PointingHandCursor)
         root.addWidget(self.adv_btn)
 
@@ -230,7 +230,11 @@ class CameraDialog(QDialog):
                      username=self.user.text().strip(), password=self.pw.text(),
                      preset=key, main_path=main, sub_path=sub)
         if self.editing:
-            cam.id = self.editing.id
+            old = self.editing
+            cam.id = old.id
+            cam.flip_pan, cam.light_view = old.flip_pan, old.light_view
+            if cam.ip == old.ip:   # a new address may be another camera: learn its identity again
+                cam.realm, cam.mac = old.realm, old.mac
         return cam
 
     def _update_preview(self):
@@ -243,7 +247,7 @@ class CameraDialog(QDialog):
     def _show_result(self, ok: bool | None, text: str):
         color = OK_COLOR if ok else (ERR_COLOR if ok is False else DIM)
         icon = "✓  " if ok else ("✕  " if ok is False else "")
-        self.result.setStyleSheet(f"color: {color};")
+        self.result.setStyleSheet(f"QLabel {{ color: {color}; }}")
         self.result.setText(icon + text)
 
     def _validate_ip(self) -> bool:
@@ -504,7 +508,7 @@ class ScanDialog(QDialog):
             lay.setAlignment(Qt.AlignCenter)
             if self._added(d):
                 lbl = QLabel(tr("✓ Added"))
-                lbl.setStyleSheet(f"color: {OK_COLOR};")
+                lbl.setStyleSheet(f"QLabel {{ color: {OK_COLOR}; }}")
                 lay.addWidget(lbl)
             else:
                 b = QPushButton(tr("Add"))

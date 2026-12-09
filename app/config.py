@@ -34,6 +34,8 @@ class Camera:
     sub_path: str = ""
     flip_pan: bool = False          # PTZ: camera turns the opposite way to the arrows
     light_view: bool = False        # single-camera view uses the lighter sub stream
+    realm: str = ""                 # identity learnt from the camera (RTSP realm, MAC), used to
+    mac: str = ""                   # find it again when the router gives it another IP address
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def url(self, sub: bool = False) -> str:
