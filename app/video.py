@@ -22,6 +22,7 @@ _instance = None
 RETRY_SECONDS = 6
 OPEN_TIMEOUT = 20
 STALL_SECONDS = 12
+LAG_LIMIT = 4.0      # seconds behind live before the picture is re-opened to catch up
 
 
 def vlc_instance() -> vlc.Instance:
@@ -272,6 +273,8 @@ class CameraTile(QWidget):
     contextRequested = Signal(str, QPoint)
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)      # camera id, file path ("" on failure)
+    lightToggled = Signal(str)            # camera id: the user switched sharp/light picture
+    fallingBehind = Signal(str)           # camera id: a sharp picture keeps lagging behind live
 
     def __init__(self, cam: Camera, parent=None):
         super().__init__(parent)
@@ -291,6 +294,9 @@ class CameraTile(QWidget):
         self._last_live: datetime | None = None
         self._no_video = False
         self._quality = ""
+        self._density = "large"
+        self._lag_base: tuple[float, int] | None = None
+        self._catchups = 0
         self.main_size: tuple[int, int] | None = None
 
         lay = QVBoxLayout(self)
@@ -324,6 +330,12 @@ class CameraTile(QWidget):
         self.btn_mute = flat_button(G_MUTE, tr("Turn sound on"), 24)
         self.btn_snap = flat_button(G_CAMERA, tr("Take snapshot"), 24)
         self.btn_expand = flat_button(G_FULLSCREEN, tr("Show only this camera"), 24)
+        self.btn_light = QToolButton()
+        self.btn_light.setObjectName("Flat")
+        self.btn_light.setCursor(Qt.PointingHandCursor)
+        self.btn_light.setFocusPolicy(Qt.NoFocus)
+        self.btn_light.setStyleSheet(f"color: {TEXT}; font-weight: 800; font-size: 11pt;")
+        self.btn_light.clicked.connect(lambda: self.lightToggled.emit(self.cam.id))
         self.btn_mute.clicked.connect(self.toggle_mute)
         self.btn_snap.clicked.connect(self.snapshot)
         self.btn_expand.clicked.connect(lambda: self.expandRequested.emit(self.cam.id))
@@ -331,7 +343,7 @@ class CameraTile(QWidget):
         bl = QHBoxLayout(self.buttons)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(2)
-        for b in (self.btn_mute, self.btn_snap, self.btn_expand):
+        for b in (self.btn_light, self.btn_mute, self.btn_snap, self.btn_expand):
             bl.addWidget(b)
         self.balance = QWidget()   # mirrors the buttons' width so the card stays centred
         cap.addWidget(self.balance)
@@ -360,9 +372,12 @@ class CameraTile(QWidget):
         self.mat_lay.setContentsMargins(*[d["mat"]] * 4)
         self.card.set_size(d["card"], d["pt"])
         icon, box = (28, 44) if density in ("focus", "large") else (24, 40)
+        self._density = density
         for b in (self.btn_mute, self.btn_snap, self.btn_expand):
             b.setIconSize(QSize(icon, icon))
             b.setFixedSize(box, box)
+        self.btn_light.setFixedSize(box + 12, box)
+        self._update_light_button()
         # sound only in the single-camera view (also in the right-click menu): fewer icons on the wall
         self.btn_mute.setVisible(density == "focus")
         self._balance_caption()
@@ -381,9 +396,20 @@ class CameraTile(QWidget):
     def caption_height(density: str) -> int:
         return DENSITY[density]["card"] + CAPTION_GAP
 
+    def _update_light_button(self):
+        self.btn_light.setVisible(self._density == "focus" and self.cam.has_sub_stream)
+        if self.cam.light_view:
+            self.btn_light.setText("SD")
+            self.btn_light.setToolTip(tr("Light picture: quicker on a weak connection. Click for the sharp picture."))
+        else:
+            self.btn_light.setText("HD")
+            self.btn_light.setToolTip(tr("Sharp picture. Click for the light picture if it lags or freezes."))
+        self._balance_caption()
+
     def set_camera(self, cam: Camera):
         self.cam = cam
         self._refresh_card()
+        self._update_light_button()
         if self.want_play:
             self.play(self._sub)
 
@@ -487,7 +513,28 @@ class CameraTile(QWidget):
         self._time_seen = False
         self._stall = 0
         self._no_video = False
+        self._lag_base = None
         self._set_status("connecting", tr("Connecting…"))
+
+    def _check_lag(self, now: float, t: int) -> bool:
+        """On a weak link the picture falls further and further behind live (data arrives slower
+        than real time). Measure how far, and jump back to live when it gets too much."""
+        if self._lag_base is None or t < self._lag_base[1]:
+            self._lag_base = (now, t)
+            return False
+        lag = (now - self._lag_base[0]) - (t - self._lag_base[1]) / 1000
+        if lag < LAG_LIMIT:
+            if now - self._lag_base[0] > 120:
+                self._catchups = 0
+            return False
+        self._catchups += 1
+        if not self._sub and self.cam.has_sub_stream and self._catchups >= 2:
+            self._catchups = 0
+            self.fallingBehind.emit(self.cam.id)   # the wall switches this camera to the light picture
+            return True
+        self._open()
+        self.surface.set_message(tr("Catching up with the live picture…"))
+        return True
 
     def _set_status(self, status: str, message: str, detail: str = ""):
         if message or status != "offline":
@@ -513,6 +560,8 @@ class CameraTile(QWidget):
             if self._time_seen and self._stall >= STALL_SECONDS:
                 self._open()
                 self.surface.set_message(tr("Stream stopped. Reconnecting…"))
+                return
+            if t > 0 and self._check_lag(now, t):
                 return
             w, h = self.player.video_get_size(0) or (0, 0)
             if not (w or self._time_seen):
@@ -576,6 +625,7 @@ class VideoWall(QWidget):
     tileContext = Signal(str, QPoint)
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)
+    lightChanged = Signal(str, bool, bool)   # camera id, light picture on, switched automatically
     addRequested = Signal()
     layoutChanged = Signal()
 
@@ -610,6 +660,8 @@ class VideoWall(QWidget):
                 tile.contextRequested.connect(self.tileContext)
                 tile.statusChanged.connect(self.statusChanged)
                 tile.snapshotTaken.connect(self.snapshotTaken)
+                tile.lightToggled.connect(lambda cid: self._set_light(cid, None))
+                tile.fallingBehind.connect(lambda cid: self._set_light(cid, True))
                 self.tiles[cam.id] = tile
             else:
                 tile.set_camera(cam)
@@ -700,7 +752,7 @@ class VideoWall(QWidget):
             self.grid.addWidget(tile, r, c)
             tile.show()
             tile.set_focused(bool(self.focus_id))
-            tile.play(sub=use_sub)
+            tile.play(sub=use_sub or cam.light_view)
         if not self.focus_id and self.cameras:
             for i in range(len(visible), cols * rows):
                 r, c = divmod(i, cols)
@@ -714,6 +766,18 @@ class VideoWall(QWidget):
         self.set_selected(self.selected_id)
         self.update()
         self.layoutChanged.emit()
+
+    def _set_light(self, cid: str, on: bool | None):
+        """Switch a camera between the sharp (main) and light (sub) picture; None toggles."""
+        tile = self.tiles.get(cid)
+        if tile is None:
+            return
+        auto = on is not None
+        tile.cam.light_view = (not tile.cam.light_view) if on is None else on
+        tile._update_light_button()
+        if tile.want_play:
+            tile.play(sub=self.per_page() > 1 or tile.cam.light_view)
+        self.lightChanged.emit(cid, tile.cam.light_view, auto)
 
     def paintEvent(self, _):
         """Each frame hangs on the wall with a soft shadow (painted behind it, never on the video)."""
