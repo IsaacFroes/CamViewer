@@ -1,4 +1,5 @@
-"""Build a standalone Windows app: dist/CamViewer/CamViewer.exe and a portable zip.
+"""Build a standalone Windows app: dist/CamViewer/CamViewer.exe, a portable zip of that folder,
+and a single-file dist/CamViewer-<version>.exe (unpacks itself to a temp folder on each start).
 
 Bundles Python, Qt and the libVLC video engine (taken from the installed 64-bit VLC),
 so the target computer needs nothing installed.
@@ -84,6 +85,39 @@ def prune(qt_dir: str):
             os.remove(path)
 
 
+ONEFILE_SPEC = r"""
+import os
+PRUNE = {prune!r}
+a = Analysis([{main!r}], pathex=[{root!r}],
+             binaries=[({libvlc!r}, '.'), ({libvlccore!r}, '.')],
+             datas=[({plugins!r}, 'plugins'), ({fonts!r}, 'app/fonts')],
+             excludes=['tkinter', 'PIL'])
+def keep(entry):
+    dest = entry[0].replace(os.sep, '/')
+    return not any(dest.endswith('PySide6/' + p.replace(os.sep, '/')) or ('PySide6/' + p.replace(os.sep, '/') + '/') in dest
+                   for p in PRUNE)
+a.binaries = [e for e in a.binaries if keep(e)]
+a.datas = [e for e in a.datas if keep(e)]
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name={name!r}, console=False, icon={icon!r},
+          upx=False, runtime_tmpdir=None)
+"""
+
+
+def build_onefile(vlc_dir: str, plugins: str, icon: str, version: str) -> str:
+    import PyInstaller.__main__
+    name = f"{NAME}-{version}"
+    spec = os.path.join(BUILD, "onefile.spec")
+    with open(spec, "w", encoding="utf-8") as f:
+        f.write(ONEFILE_SPEC.format(
+            prune=PRUNE, main=os.path.join(ROOT, "main.py"), root=ROOT,
+            libvlc=os.path.join(vlc_dir, "libvlc.dll"), libvlccore=os.path.join(vlc_dir, "libvlccore.dll"),
+            plugins=plugins, fonts=os.path.join(ROOT, "app", "fonts"), name=name, icon=icon))
+    PyInstaller.__main__.run([spec, "--noconfirm", "--distpath", DIST,
+                              "--workpath", os.path.join(BUILD, "pyinstaller-onefile")])
+    return os.path.join(DIST, name + ".exe")
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
     vlc_dir = find_vlc()
@@ -119,6 +153,9 @@ def main():
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     print(f"\nApp folder: {out}  ({size / 1e6:.0f} MB)")
     print(f"Portable zip: {zip_base}.zip  ({os.path.getsize(zip_base + '.zip') / 1e6:.0f} MB)")
+    if "--no-onefile" not in sys.argv:
+        exe = build_onefile(vlc_dir, plugins, icon, APP_VERSION)
+        print(f"Single-file app: {exe}  ({os.path.getsize(exe) / 1e6:.0f} MB)")
 
 
 if __name__ == "__main__":
