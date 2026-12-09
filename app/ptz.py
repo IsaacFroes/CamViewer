@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, Q
 from . import onvif
 from .config import Camera
 from .i18n import tr
-from .theme import G_ADD, G_CHEVRON_DOWN, G_DELETE, G_NEXT, G_PREV, INK, glyph_icon
+from .theme import G_ADD, G_CHEVRON_DOWN, G_DELETE, G_NEXT, G_PREV, G_REFRESH, INK, glyph_icon
 
 G_UP = ""
 G_ZOOM_IN = ""
@@ -87,6 +87,11 @@ class PtzController:
                 elif kind == "save":
                     self.ptz.set_preset(arg)
                     self._emit("presets", self.ptz.presets())
+                elif kind == "update":   # same token: the camera stores where it points now
+                    token, name = arg
+                    self.ptz.set_preset(name, token)
+                    self._emit("presets", self.ptz.presets())
+                    self._emit("updated", name)
                 elif kind == "remove":
                     self.ptz.remove_preset(arg)
                     self._emit("presets", self.ptz.presets())
@@ -197,7 +202,7 @@ class PtzPanel(QFrame):
         self.presets = QListWidget()
         self.presets.setObjectName("Presets")
         self.presets.setCursor(Qt.PointingHandCursor)
-        self.presets.setToolTip(tr("Click to move the camera there. Right-click to delete."))
+        self.presets.setToolTip(tr("Click to move the camera there. Right-click to update or delete."))
         self.presets.setContextMenuPolicy(Qt.CustomContextMenu)
         self.presets.itemClicked.connect(lambda it: self._send("goto", it.data(Qt.UserRole)))
         self.presets.customContextMenuRequested.connect(self._preset_menu)
@@ -308,6 +313,9 @@ class PtzPanel(QFrame):
         if not it:
             return
         m = QMenu(self)
+        m.addAction(glyph_icon(G_REFRESH, INK), tr("Update to where the camera points now"),
+                    lambda: self._send("update", (it.data(Qt.UserRole), it.text())))
+        m.addSeparator()
         m.addAction(glyph_icon(G_DELETE, "#B3362B"), tr("Delete position"),
                     lambda: self._send("remove", it.data(Qt.UserRole)))
         m.exec(self.presets.viewport().mapToGlobal(pos))
@@ -343,5 +351,7 @@ class PtzPanel(QFrame):
             self._fill_presets(payload)
         elif kind == "unsupported":
             self.availabilityChanged.emit(False)
+        elif kind == "updated":
+            self.state.setText(tr("“{name}” now points here.", name=payload))
         elif kind == "error":
             self.state.setText(tr("The camera didn't respond: {reason}", reason=payload))
