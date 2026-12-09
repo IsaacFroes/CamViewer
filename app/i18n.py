@@ -110,7 +110,10 @@ PT = {
     "Normal": "Normal",
     "Fast": "Rápida",
     "Saved positions": "POSIÇÕES SALVAS",
-    "Click to move the camera there. Right-click to delete.": "Clique para mover a câmera até lá. Clique com o botão direito para apagar.",
+    "Click to move the camera there. Right-click to update or delete.":
+        "Clique para mover a câmera até lá. Clique com o botão direito para atualizar ou apagar.",
+    "Update to where the camera points now": "Atualizar para onde a câmera aponta agora",
+    "“{name}” now points here.": "“{name}” agora aponta para cá.",
     "None yet. Point the camera, then save the position.": "Nenhuma ainda. Aponte a câmera e salve a posição.",
     "Save this position": "Salvar esta posição",
     "Tip: the arrow keys move the camera too.": "Dica: as setas do teclado também movem a câmera.",
