@@ -33,7 +33,9 @@ The grid uses each camera's low-quality *sub stream* to save bandwidth. The sing
 
 ## Installing on another computer
 
-Copy `dist\CamViewer-1.3.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.3.0.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+Easiest: run `dist\CamViewer-1.3.0-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
+
+Without installing: copy `dist\CamViewer-1.3.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.3.0.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 
@@ -44,7 +46,7 @@ Needs Python 3.12 and 64-bit VLC installed on the build PC. VLC's engine is copi
 ```
 pip install -r requirements.txt
 python main.py        # run from source
-python build.py       # build dist\CamViewer\, the portable zip and the single-file exe (--no-onefile skips it)
+python build.py       # build dist\CamViewer\, the portable zip, the installer (needs Inno Setup 6) and the single-file exe (--no-onefile skips it)
 ```
 
 ## Code layout

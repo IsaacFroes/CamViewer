@@ -1,5 +1,6 @@
 """Build a standalone Windows app: dist/CamViewer/CamViewer.exe, a portable zip of that folder,
-and a single-file dist/CamViewer-<version>.exe (unpacks itself to a temp folder on each start).
+a single-file dist/CamViewer-<version>.exe (unpacks itself to a temp folder on each start),
+and, when Inno Setup 6 is installed, an installer dist/CamViewer-<version>-setup.exe.
 
 Bundles Python, Qt and the libVLC video engine (taken from the installed 64-bit VLC),
 so the target computer needs nothing installed.
@@ -10,6 +11,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import winreg
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -118,6 +121,40 @@ def build_onefile(vlc_dir: str, plugins: str, icon: str, version: str) -> str:
     return os.path.join(DIST, name + ".exe")
 
 
+def find_iscc() -> str | None:
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+        if base:
+            path = os.path.join(base, "Inno Setup 6", "ISCC.exe")
+            if os.path.exists(path):
+                return path
+    return shutil.which("iscc")
+
+
+def build_installer(icon: str, version: str) -> str | None:
+    iscc = find_iscc()
+    if not iscc:
+        print("\nInno Setup 6 not found: skipping the installer (https://jrsoftware.org/isdl.php).")
+        return None
+    # compile outside dist/ and move it after: antivirus scanners lock a new .exe in a watched
+    # folder while Inno Setup is still writing its icon ("EndUpdateResource failed")
+    out_dir = os.path.join(tempfile.gettempdir(), "camviewer-setup")
+    os.makedirs(out_dir, exist_ok=True)
+    name = f"{NAME}-{version}-setup.exe"
+    for attempt in range(3):
+        result = subprocess.run([iscc, "/Q", f"/DAppVersion={version}",
+                                 f"/DSourceDir={os.path.join(DIST, NAME)}", f"/DOutputDir={out_dir}",
+                                 f"/DIconFile={icon}", os.path.join(ROOT, "installer.iss")])
+        if result.returncode == 0:
+            break
+        time.sleep(3)
+    else:
+        sys.exit("Inno Setup failed to build the installer.")
+    dst = os.path.join(DIST, name)
+    shutil.move(os.path.join(out_dir, name), dst)
+    return dst
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
     vlc_dir = find_vlc()
@@ -153,6 +190,9 @@ def main():
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     print(f"\nApp folder: {out}  ({size / 1e6:.0f} MB)")
     print(f"Portable zip: {zip_base}.zip  ({os.path.getsize(zip_base + '.zip') / 1e6:.0f} MB)")
+    setup = build_installer(icon, APP_VERSION)
+    if setup:
+        print(f"Installer: {setup}  ({os.path.getsize(setup) / 1e6:.0f} MB)")
     if "--no-onefile" not in sys.argv:
         exe = build_onefile(vlc_dir, plugins, icon, APP_VERSION)
         print(f"Single-file app: {exe}  ({os.path.getsize(exe) / 1e6:.0f} MB)")
