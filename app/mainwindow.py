@@ -1,6 +1,7 @@
 """Main window: sidebar with the camera list, toolbar, and the video wall."""
 import os
 import threading
+import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication,
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QButt
                                QVBoxLayout, QWidget)
 
 from . import APP_NAME, APP_VERSION
+from . import discovery
 from .config import Camera, Store, snapshots_dir
 from .dialogs import CameraDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
@@ -90,6 +92,8 @@ class QuietStatusBar(QStatusBar):
 
 class _Reach(QObject):
     results = Signal(object)
+    identity = Signal(str, str, str, str)      # camera id, ip it was learnt at, realm, mac
+    relocated = Signal(str, str, object)       # camera id, old ip, new ip (None: not found)
 
 
 class MainWindow(QMainWindow):
@@ -100,6 +104,8 @@ class MainWindow(QMainWindow):
         self.store = Store()
         self.tile_status: dict[str, str] = {}
         self.reach_status: dict[str, str] = {}
+        self._learning: set[str] = set()
+        self._searching: dict[str, float] = {}   # camera id -> when the last search started
         self._was_maximized = False
         self.setWindowTitle(APP_NAME)
         self.setMinimumSize(900, 560)
@@ -155,6 +161,8 @@ class MainWindow(QMainWindow):
         # periodic reachability check for cameras that aren't playing
         self._reach = _Reach(self)
         self._reach.results.connect(self._on_reach)
+        self._reach.identity.connect(self._on_identity)
+        self._reach.relocated.connect(self._on_relocated)
         self.reach_timer = QTimer(self)
         self.reach_timer.setInterval(20000)
         self.reach_timer.timeout.connect(self._check_reachability)
@@ -549,6 +557,10 @@ class MainWindow(QMainWindow):
             self.tile_status[cam_id] = status
             if status in ("online", "offline"):
                 self.reach_status[cam_id] = status
+            if status == "online":
+                self._learn_identity(cam_id)
+            elif status == "offline":
+                self._search_camera(cam_id)
         self._update_list_status()
 
     def _check_reachability(self):
@@ -571,7 +583,69 @@ class MainWindow(QMainWindow):
             tile = self.wall.tile(cid)
             if not (tile and tile.want_play):
                 self.reach_status[cid] = st
+            if st == "offline":
+                self._search_camera(cid)
         self._update_list_status()
+
+    # ---- cameras that move: routers hand out addresses (DHCP), so a saved camera can turn up at
+    # another IP after a restart. Learn who each camera is while it works, find it again when not.
+    def _learn_identity(self, cid: str):
+        cam = self.store.get(cid)
+        if not cam or (cam.realm and cam.mac) or cid in self._learning:
+            return
+        self._learning.add(cid)
+        sig, ip, port = self._reach, cam.ip, cam.port
+
+        def work():
+            realm, mac = discovery.identify(ip, port)
+            try:
+                sig.identity.emit(cid, ip, realm, mac)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_identity(self, cid: str, ip: str, realm: str, mac: str):
+        self._learning.discard(cid)
+        cam = self.store.get(cid)
+        if cam and cam.ip == ip and (realm, mac) != (cam.realm, cam.mac):
+            cam.realm, cam.mac = realm or cam.realm, mac or cam.mac
+            self.store.save()
+
+    def _search_camera(self, cid: str):
+        cam = self.store.get(cid)
+        if not cam or not (cam.realm or cam.mac):
+            return
+        now = time.monotonic()
+        if now - self._searching.get(cid, -1e9) < 60:
+            return
+        self._searching[cid] = now
+        sig, old, realm, mac, port = self._reach, cam.ip, cam.realm, cam.mac, cam.port
+
+        def work():
+            try:
+                ip = discovery.find_camera(realm, mac, port)
+            except Exception:
+                ip = None
+            try:
+                sig.relocated.emit(cid, old, ip)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_relocated(self, cid: str, old: str, ip):
+        cam = self.store.get(cid)
+        if not cam or not ip or ip == cam.ip or cam.ip != old:
+            return
+        cam.ip = ip
+        self.store.save()
+        self.reach_status.pop(cid, None)
+        self.refresh()
+        if self.ptz_panel.cam_id == cid:
+            self.ptz_panel.cam_id = None
+            self._update_ptz()
+        self.statusBar().showMessage(tr("Found {name} at its new address {ip}.", name=cam.name, ip=ip), 10000)
 
     # ================================================================== actions
     def add_camera(self):

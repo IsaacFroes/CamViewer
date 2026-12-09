@@ -12,6 +12,8 @@ A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
 - **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
 - **Drag** cameras in the list to reorder them.
 - Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
+- If the router gives a camera a new IP address, the app finds it again by itself (it remembers each camera's MAC address and RTSP identity) and updates the saved address.
+- On a weak connection, switch the single-camera view from *HD* to *SD* (button under the picture). If the picture keeps lagging, the app jumps back to live and switches to *SD* by itself.
 - Each camera's name card shows its state by shape as well as colour: solid dot = live, half dot = connecting, ring = offline.
 - **Language**: English or Português (Brasil). Click the globe at the bottom of the sidebar. The first time it runs, it follows the Windows language.
 - If one camera answers on two IP addresses, the scan lists it once and notes the other address.
@@ -33,9 +35,9 @@ The grid uses each camera's low-quality *sub stream* to save bandwidth. The sing
 
 ## Installing on another computer
 
-Easiest: run `dist\CamViewer-1.3.0-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
+Easiest: run `dist\CamViewer-1.3.1-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
 
-Without installing: copy `dist\CamViewer-1.3.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.3.0.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+Without installing: copy `dist\CamViewer-1.3.1-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.3.1.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 

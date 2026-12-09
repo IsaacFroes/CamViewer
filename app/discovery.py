@@ -12,6 +12,7 @@ import re
 import select
 import socket
 import struct
+import subprocess
 import threading
 import time
 import uuid
@@ -206,6 +207,72 @@ def xmeye_discovery(local_ips: list[str], timeout: float = 2.5) -> dict[str, Fou
         dev.mac = dev.mac or net.get("MAC", "")
     s.close()
     return found
+
+
+# ------------------------------------------------------ finding a camera ---
+def norm_mac(mac: str) -> str:
+    return mac.strip().lower().replace(":", "-")
+
+
+def arp_table() -> dict[str, str]:
+    """IP -> MAC of devices this PC has talked to recently."""
+    try:
+        out = subprocess.run(["arp", "-a"], capture_output=True, text=True, timeout=5,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return {m.group(1): m.group(2).lower() for m in
+            re.finditer(r"(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f]{2}(?:-[0-9a-f]{2}){5})\s+dynamic", out, re.I)}
+
+
+def identify(ip: str, port: int = 554) -> tuple[str, str]:
+    """(realm, mac) that identify the camera at ip; either may be "" if unknown."""
+    realm = rtsp_identity(ip, port)[1]
+    return (realm if _looks_unique(realm) else ""), arp_table().get(ip, "")
+
+
+def find_camera(realm: str, mac: str, port: int = 554, cancel: threading.Event | None = None) -> str | None:
+    """The camera's current IP address, looked up by its MAC and/or RTSP realm. Used when the
+    router has given a saved camera a new address. Takes a few seconds; call from a thread."""
+    mac = norm_mac(mac)
+    cancel = cancel or threading.Event()
+
+    def is_it(ip: str) -> bool:
+        if not tcp_open(ip, port, 1.0):
+            return False
+        return not realm or rtsp_identity(ip, port)[1] == realm
+
+    def by_mac() -> str | None:
+        if mac:
+            for ip in sorted(ip for ip, m in arp_table().items() if m == mac):
+                if is_it(ip):
+                    return ip
+        return None
+
+    ip = by_mac()
+    if ip or cancel.is_set():
+        return ip
+    ips = local_ipv4s()
+    if not ips:
+        return None
+    candidates: set[str] = set()
+    with cf.ThreadPoolExecutor(max_workers=2) as ex:
+        for f in (ex.submit(ws_discovery, ips, 2.0), ex.submit(xmeye_discovery, ips, 2.0)):
+            for d in f.result().values():
+                if mac and norm_mac(d.mac) == mac and is_it(d.ip):
+                    return d.ip
+                candidates.add(d.ip)
+    if cancel.is_set():
+        return None
+    hosts = [str(h) for n in local_subnets(ips) for h in n.hosts() if str(h) not in ips]
+    candidates |= set(port_sweep(hosts, [port], cancel))
+    ip = by_mac()   # the sweep has filled the ARP table
+    if ip or not realm or cancel.is_set():
+        return ip
+    with cf.ThreadPoolExecutor(max_workers=16) as ex:
+        found = {h: ex.submit(rtsp_identity, h, port) for h in candidates}
+        hits = sorted(h for h, f in found.items() if f.result()[1] == realm)
+    return hits[0] if hits else None
 
 
 # ---------------------------------------------------------------- sweep ---

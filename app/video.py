@@ -334,7 +334,7 @@ class CameraTile(QWidget):
         self.btn_light.setObjectName("Flat")
         self.btn_light.setCursor(Qt.PointingHandCursor)
         self.btn_light.setFocusPolicy(Qt.NoFocus)
-        self.btn_light.setStyleSheet(f"color: {TEXT}; font-weight: 800; font-size: 11pt;")
+        self.btn_light.setStyleSheet(f"QToolButton {{ color: {TEXT}; font-weight: 800; font-size: 11pt; }}")
         self.btn_light.clicked.connect(lambda: self.lightToggled.emit(self.cam.id))
         self.btn_mute.clicked.connect(self.toggle_mute)
         self.btn_snap.clicked.connect(self.snapshot)
