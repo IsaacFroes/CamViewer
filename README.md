@@ -67,3 +67,8 @@ python build.py       # build dist\CamViewer\, the portable zip, the installer (
 | `app/i18n.py` | Translations (English, Portuguese). Add a language by adding a dictionary |
 
 To support a new brand, add a line to `PRESETS` in `app/presets.py`.
+
+## License
+
+CamViewer is free software under the [GNU General Public License v3.0](LICENSE).
+The built app bundles [VLC](https://www.videolan.org/)'s libVLC (LGPL/GPL) and [Qt for Python](https://doc.qt.io/qtforpython/) (LGPL-3.0); the fonts are under the SIL Open Font License (see `app/fonts/`).
