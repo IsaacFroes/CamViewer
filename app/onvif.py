@@ -35,6 +35,10 @@ class OnvifError(Exception):
     pass
 
 
+class _NetError(Exception):
+    pass
+
+
 def _xml_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -57,7 +61,18 @@ class PTZ:
         self.has_zoom = False
 
     # ------------------------------------------------------------ transport
-    def _call(self, url: str, body: str, auth: bool = True, timeout: float = 4) -> str:
+    def _call(self, url: str, body: str, auth: bool = True, timeout: float = 4, tries: int = 3) -> str:
+        """One SOAP request. Network errors are retried (weak Wi-Fi drops requests); a refusal
+        from the camera (HTTP error) is not."""
+        for attempt in range(tries):
+            try:
+                return self._call_once(url, body, auth, timeout)
+            except _NetError as e:
+                if attempt == tries - 1:
+                    raise OnvifError(str(e)) from None
+        raise OnvifError("unreachable")
+
+    def _call_once(self, url: str, body: str, auth: bool, timeout: float) -> str:
         header = ""
         if auth:
             nonce = os.urandom(16)
@@ -77,13 +92,13 @@ class PTZ:
             reason = (_find(text, "Text") or _find(text, "Value") or [str(e.code)])[0]
             raise OnvifError(re.sub(r"<[^>]+>", "", reason).strip()) from None
         except OSError as e:
-            raise OnvifError(str(e)) from None
+            raise _NetError(str(e)) from None
 
     # ------------------------------------------------------------ setup
     def connect(self) -> "PTZ":
         """Find the PTZ service and a media profile that has PTZ. Raises OnvifError."""
         try:
-            t = self._call(self.device_url, "<tds:GetSystemDateAndTime/>", auth=False)
+            t = self._call(self.device_url, "<tds:GetSystemDateAndTime/>", auth=False, tries=2)
             vals = {k: int(_find(t, k)[0]) for k in ("Year", "Month", "Day", "Hour", "Minute", "Second")}
             cam = dt.datetime(vals["Year"], vals["Month"], vals["Day"], vals["Hour"],
                               vals["Minute"], vals["Second"], tzinfo=dt.timezone.utc)

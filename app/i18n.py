@@ -113,6 +113,17 @@ PT = {
     "Click to move the camera there. Right-click to update or delete.":
         "Clique para mover a câmera até lá. Clique com o botão direito para atualizar ou apagar.",
     "Update to where the camera points now": "Atualizar para onde a câmera aponta agora",
+    "No picture yet: point the camera exactly, then right-click > Update, so the app can correct the position by itself.":
+        "Ainda sem foto: aponte a câmera direitinho e use botão direito > Atualizar, para o app corrigir a posição sozinho.",
+    "Lining up “{name}” with its picture…": "Acertando “{name}” pela foto…",
+    "“{name}”: lined up with its picture.": "“{name}”: posição corrigida pela foto.",
+    "“{name}”: already in place.": "“{name}”: já está no lugar.",
+    "“{name}”: couldn't recognise the view. Point the camera by hand and use Update.":
+        "“{name}”: não reconheci a imagem. Aponte a câmera manualmente e use Atualizar.",
+    "“{name}”: nearly there; couldn't line it up exactly.": "“{name}”: quase lá; não consegui acertar exatamente.",
+    "“{name}”: no live picture to check the position.": "“{name}”: sem imagem ao vivo para conferir a posição.",
+    "“{name}”: the video froze, so the position couldn't be checked.":
+        "“{name}”: o vídeo travou, então não deu para conferir a posição.",
     "“{name}” now points here.": "“{name}” agora aponta para cá.",
     "None yet. Point the camera, then save the position.": "Nenhuma ainda. Aponte a câmera e salve a posição.",
     "Save this position": "Salvar esta posição",

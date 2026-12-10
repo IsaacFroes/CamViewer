@@ -8,7 +8,7 @@ A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
 - **Add camera**: enter the IP address, username and password. If you don't know the brand, click **Auto-detect**. **Test connection** checks the login before you save.
 - **Grid**: choose *Auto*, *1*, *2×2*, *3×3* or *4×4* at the top right. Use the arrows (or PgUp/PgDn) when there are more cameras than fit on a page. Empty slots have an *Add camera* button.
 - **One camera**: double-click a camera (in the grid or the list), or use the expand button on its title bar. Esc goes back to the grid.
-- **Move the camera (PTZ)**: open one camera on its own. If it can pan/tilt/zoom, a *Move camera* panel appears beside it: hold an arrow (or the keyboard arrows, + and -) to move, pick a speed, and save positions to return to with one click (right-click a saved position to update it to where the camera points now, or delete it). Works with any camera that supports ONVIF PTZ.
+- **Move the camera (PTZ)**: open one camera on its own. If it can pan/tilt/zoom, a *Move camera* panel appears beside it: hold an arrow (or the keyboard arrows, + and -) to move, pick a speed, and save positions to return to with one click (right-click a saved position to update it to where the camera points now, or delete it). Each saved position keeps a picture (shown in the list). Cheap PTZ motors slip over time, so after going to a position the app compares the live view with that picture (fixed lines and corners: roofs, walls, kerbs) and nudges the camera until they line up. Works with any camera that supports ONVIF PTZ.
 - **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
 - **Drag** cameras in the list to reorder them.
 - Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
@@ -35,9 +35,9 @@ The grid uses each camera's low-quality *sub stream* to save bandwidth. The sing
 
 ## Installing on another computer
 
-Easiest: run `dist\CamViewer-1.3.2-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
+Easiest: run `dist\CamViewer-1.4.0-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
 
-Without installing: copy `dist\CamViewer-1.3.2-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.3.2.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+Without installing: copy `dist\CamViewer-1.4.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.4.0.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 
@@ -61,6 +61,7 @@ python build.py       # build dist\CamViewer\, the portable zip, the installer (
 | `app/dialogs.py` | Add/Edit camera dialog (test + auto-detect), Scan dialog |
 | `app/discovery.py` | Network scan: ONVIF WS-Discovery, XMEye broadcast, port sweep |
 | `app/onvif.py`, `app/ptz.py` | ONVIF pan/tilt/zoom client and the *Move camera* panel |
+| `app/align.py`, `app/ptzalign.py` | Picture matching (OpenCV) and the closed loop that lines a position up with its picture |
 | `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
 | `app/presets.py` | Brand presets and their RTSP URL formats |
 | `app/config.py`, `app/secure.py` | Saved cameras and password encryption |

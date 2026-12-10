@@ -1,5 +1,6 @@
 """Main window: sidebar with the camera list, toolbar, and the video wall."""
 import os
+import tempfile
 import threading
 import time
 
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QButt
                                QVBoxLayout, QWidget)
 
 from . import APP_NAME, APP_VERSION
-from . import discovery
+from . import align, discovery
 from .config import Camera, Store, snapshots_dir
 from .dialogs import CameraDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
@@ -139,6 +140,7 @@ class MainWindow(QMainWindow):
         self.ptz_panel.availabilityChanged.connect(
             lambda on: self.ptz_panel.setVisible(on and bool(self.wall.focus_id)))
         self.ptz_panel.cameraEdited.connect(lambda _cam: self.store.save())
+        self.ptz_panel.frame_source = self._ptz_frame
         row.addWidget(self.ptz_panel)
         mv.addLayout(row, 1)
         outer.addWidget(main, 1)
@@ -504,6 +506,16 @@ class MainWindow(QMainWindow):
         else:
             msg = tr("{name}: sharp picture.", name=name)
         self.statusBar().showMessage(msg, 8000)
+
+    def _ptz_frame(self, cam_id: str):
+        """The picture the camera's tile is showing right now (called from the PTZ thread)."""
+        tile = self.wall.tile(cam_id)
+        if tile is None or tile.status != "online":
+            return None
+        path = os.path.join(tempfile.gettempdir(), f"camviewer-ptz-{cam_id}-{threading.get_ident()}.png")
+        if tile.player.video_take_snapshot(0, path, 960, 0) != 0:
+            return None
+        return align.read_snapshot(path)
 
     def _update_ptz(self):
         focus = self.wall.focus_id
