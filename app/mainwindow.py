@@ -17,6 +17,7 @@ from . import align, discovery
 from .config import Camera, Store, snapshots_dir
 from .dialogs import CameraDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
+from .overlay import AlignOverlay
 from .ptz import PtzPanel
 from .rtsp import tcp_open
 from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_COPY, G_DELETE, G_EDIT,
@@ -141,6 +142,10 @@ class MainWindow(QMainWindow):
             lambda on: self.ptz_panel.setVisible(on and bool(self.wall.focus_id)))
         self.ptz_panel.cameraEdited.connect(lambda _cam: self.store.save())
         self.ptz_panel.frame_source = self._ptz_frame
+        self.align_overlay = AlignOverlay(self)
+        self.ptz_panel.set_overlay_enabled(self.store.settings.get("align_overlay", True))
+        self.ptz_panel.overlayToggled.connect(self._overlay_toggled)
+        self.ptz_panel.alignProgress.connect(self._on_align_progress)
         row.addWidget(self.ptz_panel)
         mv.addLayout(row, 1)
         outer.addWidget(main, 1)
@@ -507,6 +512,20 @@ class MainWindow(QMainWindow):
             msg = tr("{name}: sharp picture.", name=name)
         self.statusBar().showMessage(msg, 8000)
 
+    def _overlay_toggled(self, on: bool):
+        self.store.settings["align_overlay"] = on
+        self.store.save()
+        if not on:
+            self.align_overlay.clear()
+
+    def _on_align_progress(self, cam_id: str, state):
+        tile = self.wall.tile(cam_id)
+        if (state is None or not self.store.settings.get("align_overlay", True)
+                or tile is None or self.wall.focus_id != cam_id):
+            self.align_overlay.clear()
+            return
+        self.align_overlay.show_state(tile.surface, state)
+
     def _ptz_frame(self, cam_id: str):
         """The picture the camera's tile is showing right now (called from the PTZ thread)."""
         tile = self.wall.tile(cam_id)
@@ -799,6 +818,7 @@ class MainWindow(QMainWindow):
     # ================================================================== close
     def closeEvent(self, e):
         QApplication.instance().removeEventFilter(self)
+        self.align_overlay.clear()
         self.ptz_panel.set_camera(None, self.ptz_cache)
         for ctrl in self.ptz_cache.values():
             ctrl.close()

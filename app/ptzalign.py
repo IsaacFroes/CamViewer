@@ -52,12 +52,14 @@ class _Axis:
 
 class Aligner:
     def __init__(self, ptz, grab, cam_id: str, flip_pan: bool, aborted=lambda: False,
-                 sleep=time.sleep, now=time.monotonic, log=None):
+                 sleep=time.sleep, now=time.monotonic, log=None, progress=None):
         """ptz: has move(pan, tilt, zoom) and stop(); grab(): the live picture (BGR array) or None."""
         self.ptz, self.grab, self.cam_id = ptz, grab, cam_id
         self.frozen = False
         self.aborted, self.sleep, self.now = aborted, sleep, now
         self.log = log or (lambda *_: None)
+        # progress(stage, estimate or None, step, axis or None): stage is measure / move / wait
+        self.progress = progress or (lambda *_: None)
         c = align.load_calib(cam_id)
         # +pan normally turns right, so the scene slides left (negative gain); "swap left and
         # right" cameras do the opposite. +tilt turns up, so the scene slides down (positive).
@@ -209,6 +211,7 @@ class Aligner:
                 return "aborted", pulses
             return ("frozen" if self.frozen else "no-picture"), pulses
 
+        self.progress("measure", None, 0, None)
         frame = self.wait_still()
         if frame is None:
             return stopped()
@@ -217,6 +220,7 @@ class Aligner:
         flips: dict[str, list[float]] = {}
         for step in range(MAX_STEPS):
             self.log(f"step {step}: {e}")
+            self.progress("measure", e, step, None)
             if e is None:
                 return ("aborted" if self.aborted() else "no-match"), pulses
             tx_, ty_ = self._tol("x", TOL_X), self._tol("y", TOL_Y)
@@ -242,9 +246,11 @@ class Aligner:
             else:
                 axis, (speed, t), err = "y", py, e.dy
             v = speed if t > 0 else -speed
+            self.progress("move", e, step, axis)
             if not self._pulse(v if axis == "x" else 0.0, v if axis == "y" else 0.0, abs(t)):
                 return "aborted", pulses
             pulses += 1
+            self.progress("wait", e, step, axis)
             expected = abs(self.axes[(axis, speed)].gain * t)
             frame = self.wait_moved(frame, expected)
             if frame is None:
