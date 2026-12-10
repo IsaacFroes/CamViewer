@@ -131,31 +131,45 @@ class Estimate:
 
 
 def estimate(ref: np.ndarray, cur: np.ndarray) -> Estimate:
-    """How far the scene in `cur` is shifted from where it is in `ref`."""
+    """How far the scene in `cur` is shifted from where it is in `ref`.
+
+    Three independent methods: SIFT and ORB features (corners of roofs, gates, kerbs) and phase
+    correlation of the edge picture. One strong match is enough; otherwise two different
+    methods must agree, which survives a parked truck that's gone, rain, or other light, without
+    trusting a lucky match on a broken frame."""
     a, b = _prep(ref), _prep(cur)
     if a.shape != b.shape:   # different aspect (another stream): compare the same width
         b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
     h, w = a.shape
-    est = _orb_estimate(a, b)
-    if est is None:
-        est = _phase_estimate(a, b)
-    if est is None:
-        return Estimate(0.0, 0.0, 0.0, "none")
-    dx, dy, q, method = est
-    return Estimate(dx / w, dy / h, q, method)
+    found = [r for r in (_feature_estimate(a, b, _sift, cv2.NORM_L2, "sift"),
+                         _feature_estimate(a, b, _orb, cv2.NORM_HAMMING, "orb"),
+                         _phase_estimate(a, b)) if r is not None]
+    found = [(dx / w, dy / h, q, m) for dx, dy, q, m in found]
+    strong = [r for r in found if r[2] >= 0.45]
+    if strong:
+        dx, dy, q, m = max(strong, key=lambda r: r[2])
+        return Estimate(dx, dy, q, m)
+    for i, (dx1, dy1, q1, m1) in enumerate(found):
+        for dx2, dy2, q2, m2 in found[i + 1:]:
+            if abs(dx1 - dx2) < 0.02 and abs(dy1 - dy2) < 0.02:
+                best = (dx1, dy1) if q1 >= q2 else (dx2, dy2)
+                return Estimate(best[0], best[1], 0.5, f"{m1}+{m2}")
+    return Estimate(0.0, 0.0, 0.0, "none")
 
 
-def _orb_estimate(a, b):
-    ka, da = _orb.detectAndCompute(a, _mask(a.shape))
-    kb, db = _orb.detectAndCompute(b, _mask(b.shape))
+_sift = cv2.SIFT_create(nfeatures=3000, contrastThreshold=0.02)
+
+
+def _feature_estimate(a, b, detector, norm, name):
+    ka, da = detector.detectAndCompute(a, _mask(a.shape))
+    kb, db = detector.detectAndCompute(b, _mask(b.shape))
     if da is None or db is None or len(ka) < 30 or len(kb) < 30:
         return None
-    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     good = []
-    for pair in matcher.knnMatch(da, db, k=2):
+    for pair in cv2.BFMatcher(norm).knnMatch(da, db, k=2):
         if len(pair) == 2 and pair[0].distance < 0.78 * pair[1].distance:
             good.append(pair[0])
-    if len(good) < 15:
+    if len(good) < 12:
         return None
     pa = np.float32([ka[m.queryIdx].pt for m in good])
     pb = np.float32([kb[m.trainIdx].pt for m in good])
@@ -165,13 +179,13 @@ def _orb_estimate(a, b):
         return None
     n = int(inl.sum())
     scale = float(np.hypot(M[0, 0], M[1, 0]))
-    if n < 12 or not 0.85 < scale < 1.18:
+    if n < 10 or not 0.85 < scale < 1.18:
         return None
     h, w = a.shape
     cx, cy = w / 2, h / 2
     nx, ny = M @ np.array([cx, cy, 1.0])
     quality = min(1.0, n / 60) * (n / len(good)) ** 0.5
-    return nx - cx, ny - cy, quality, f"orb:{n}/{len(good)}"
+    return nx - cx, ny - cy, quality, f"{name}:{n}/{len(good)}"
 
 
 def _edges(img):
@@ -194,5 +208,11 @@ def _phase_estimate(a, b):
 
 def difference(a: np.ndarray, b: np.ndarray) -> float:
     """Shift between two consecutive live pictures (to tell when the camera has stopped)."""
-    e = estimate(a, b)
-    return float(np.hypot(e.dx, e.dy)) if e.ok else 1.0
+    pa, pb = _prep(a), _prep(b)
+    if pa.shape != pb.shape:
+        pb = cv2.resize(pb, (pa.shape[1], pa.shape[0]), interpolation=cv2.INTER_AREA)
+    r = _phase_estimate(pa, pb)     # fast, and two pictures a moment apart look nearly the same
+    if r is None:
+        return 1.0
+    h, w = pa.shape
+    return float(np.hypot(r[0] / w, r[1] / h))
