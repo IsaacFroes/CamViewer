@@ -27,7 +27,7 @@ MAX_LAG = 12.0                 # longest the video may take to show a move
 FROZEN = 8.0                   # identical pictures for this long = the video has stalled
 MIN_QUALITY = 0.45             # weaker matches are ignored (broken frames, night, wrong place)
 AGREE = 0.012                  # readings of one position must agree within this
-UNTRUSTED_PULSE = 0.3          # longest pulse before an axis has been measured once
+UNTRUSTED_PULSE = 0.12         # first pulse on an axis is a short probe (its speed is unknown)
 
 
 class _Axis:
@@ -167,6 +167,14 @@ class Aligner:
             c[name], c[name + "_min"] = round(a.gain, 4), round(a.shortest, 3)
         align.save_calib(self.cam_id, c)
 
+    def _tol(self, axis: str, base: float) -> float:
+        """Tolerance for an axis: some motors can't take steps smaller than ~5% of the picture
+        (this camera's tilt ignores the speed asked for), so "lined up" is the nearest it can get."""
+        fine = self.axes[(axis, FINE)]
+        if not fine.measured:
+            return base
+        return max(base, 0.55 * abs(fine.gain) * fine.shortest)
+
     def _plan(self, axis: str, err: float, tol: float):
         """(speed, signed seconds) of the pulse that should cancel err, or None if within tol."""
         if abs(err) < tol:
@@ -179,6 +187,17 @@ class Aligner:
         a = self.axes[(axis, speed)]
         size = min(MAX_PULSE if a.measured else UNTRUSTED_PULSE, max(a.shortest, abs(t)))
         return speed, (size if t > 0 else -size)
+
+    @staticmethod
+    def _settled(errs: list[float], tol: float) -> bool:
+        """Within tolerance now, or hopping across the target in small steps (sign flips twice
+        while staying within 2.5x the tolerance): the best this motor can do."""
+        if errs and abs(errs[-1]) < tol:
+            return True
+        last = errs[-3:]
+        if len(last) < 3 or any(abs(x) > 2.5 * tol for x in last):
+            return False
+        return (last[0] > 0) != (last[1] > 0) and (last[1] > 0) != (last[2] > 0)
 
     # -------------------------------------------------------------- the loop
     def run(self, ref) -> tuple[str, int]:
@@ -195,21 +214,30 @@ class Aligner:
             return stopped()
         e = self.measure(ref, frame)
         first = None
+        flips: dict[str, list[float]] = {}
         for step in range(MAX_STEPS):
             self.log(f"step {step}: {e}")
             if e is None:
                 return ("aborted" if self.aborted() else "no-match"), pulses
+            tx_, ty_ = self._tol("x", TOL_X), self._tol("y", TOL_Y)
             size = max(abs(e.dx) / TOL_X, abs(e.dy) / TOL_Y)
             first = first or size
-            if size > 2 * first + 2:          # getting worse: stop rather than wander off
+            if size > 2 * first + 4:          # getting worse: stop rather than wander off
                 self._save()
                 return "gave-up", pulses
-            if abs(e.dx) < TOL_X and abs(e.dy) < TOL_Y:
+            if abs(e.dx) < tx_ and abs(e.dy) < ty_:
+                self._save()
+                return "aligned", pulses
+            # overshooting back and forth on an axis: the motor's smallest step is too big
+            for axis, err in (("x", e.dx), ("y", e.dy)):
+                hist = flips.setdefault(axis, [])
+                hist.append(err)
+            if all(self._settled(flips.get(ax, []), tol) for ax, tol in (("x", tx_), ("y", ty_))):
                 self._save()
                 return "aligned", pulses
             # one axis per step, the worse one first: each measurement then teaches one gain
-            px, py = self._plan("x", e.dx, TOL_X), self._plan("y", e.dy, TOL_Y)
-            if px and (not py or abs(e.dx) / TOL_X >= abs(e.dy) / TOL_Y):
+            px, py = self._plan("x", e.dx, tx_), self._plan("y", e.dy, ty_)
+            if px and (not py or abs(e.dx) / tx_ >= abs(e.dy) / ty_):
                 axis, (speed, t), err = "x", px, e.dx
             else:
                 axis, (speed, t), err = "y", py, e.dy
@@ -227,6 +255,6 @@ class Aligner:
                 self.axes[(axis, speed)].learn(err, after, t)
             e = e2
         self._save()
-        if e is not None and abs(e.dx) < TOL_X and abs(e.dy) < TOL_Y:
+        if e is not None and abs(e.dx) < self._tol("x", TOL_X) and abs(e.dy) < self._tol("y", TOL_Y):
             return "aligned", pulses
         return "gave-up", pulses
