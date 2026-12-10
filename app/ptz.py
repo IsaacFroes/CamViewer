@@ -1,22 +1,29 @@
 """Pan/tilt/zoom panel shown beside the single-camera view."""
+import os
 import queue
 import threading
+import time
 
-from PySide6.QtCore import QObject, QSize, Qt, Signal
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QSizePolicy
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
 
-from . import onvif
+from . import align, onvif
+from .ptzalign import Aligner
 from .config import Camera
 from .i18n import tr
-from .theme import G_ADD, G_CHEVRON_DOWN, G_DELETE, G_NEXT, G_PREV, G_REFRESH, INK, glyph_icon
+from .theme import (ALCOVE, DIM, G_ADD, G_CAMERA, G_CHEVRON_DOWN, G_DELETE, G_NEXT, G_PREV, G_REFRESH,
+                    INK, glyph_icon)
 
 G_UP = ""
 G_ZOOM_IN = ""
 G_ZOOM_OUT = ""
 
 SPEEDS = {"slow": 0.25, "normal": 0.5, "fast": 1.0}
+THUMB = QSize(80, 45)
+USER_KINDS = {"move", "stop", "goto", "save", "update", "remove"}
 
 
 class _Bridge(QObject):
@@ -37,11 +44,50 @@ class PtzController:
         self.info = None          # None = checking, "unsupported", or (has_zoom, presets)
         self.q: queue.Queue = queue.Queue()
         self.alive = True
+        self.frame_source = None  # callable(cam_id) -> live picture (BGR array) or None
+        self.aligning = False
         threading.Thread(target=self._run, daemon=True).start()
         self.q.put(("connect", None))
 
     def send(self, kind: str, arg=None):
         self.q.put((kind, arg))
+
+    def _grab(self):
+        src = self.frame_source
+        return src(self.cam.id) if src else None
+
+    def _interrupted(self) -> bool:
+        """A new command from the user ends an alignment in progress."""
+        with self.q.mutex:
+            return any(k in USER_KINDS for k, _ in self.q.queue) or not self.alive
+
+    def _store_reference(self, token: str):
+        """Keep a picture of what this position looks like (for alignment and the list)."""
+        frame = Aligner(self.ptz, self._grab, self.cam.id, self.cam.flip_pan,
+                        aborted=self._interrupted).wait_still(settle=0.3, timeout=8)
+        if frame is not None and token:
+            align.save_ref(self.cam.id, token, frame)
+
+    def _goto(self, token: str, name: str):
+        before = self._grab()
+        self.ptz.goto_preset(token)
+        ref = align.load_ref(self.cam.id, token)
+        if ref is None or before is None:
+            return
+        self.aligning = True
+        self._emit("aligning", name)
+        try:
+            a = Aligner(self.ptz, self._grab, self.cam.id, self.cam.flip_pan, aborted=self._interrupted)
+            # let the preset move finish and show up in the (possibly late) video first,
+            # unless the camera was already looking at the position
+            if align.difference(before, ref) > 0.02 and a.wait_moved(before, 0.05) is None:
+                result, pulses = "aborted", 0
+            else:
+                result, pulses = a.run(ref)
+        finally:
+            self.aligning = False
+        if result != "aborted":
+            self._emit("aligned", (name, result, pulses))
 
     def close(self):
         self.alive = False
@@ -83,17 +129,21 @@ class PtzController:
                 elif kind == "stop":
                     self.ptz.stop()
                 elif kind == "goto":
-                    self.ptz.goto_preset(arg)
+                    self._goto(*arg)
                 elif kind == "save":
-                    self.ptz.set_preset(arg)
+                    token = self.ptz.set_preset(arg)
+                    self._emit("presets", self.ptz.presets())
+                    self._store_reference(token)
                     self._emit("presets", self.ptz.presets())
                 elif kind == "update":   # same token: the camera stores where it points now
                     token, name = arg
                     self.ptz.set_preset(name, token)
+                    self._store_reference(token)
                     self._emit("presets", self.ptz.presets())
                     self._emit("updated", name)
                 elif kind == "remove":
                     self.ptz.remove_preset(arg)
+                    align.remove_ref(self.cam.id, arg)
                     self._emit("presets", self.ptz.presets())
             except Exception as e:  # noqa: BLE001 - never let the worker die silently
                 # no ONVIF / no motor / login refused: the panel simply isn't offered
@@ -114,12 +164,13 @@ class PtzPanel(QFrame):
         self.ctrl: PtzController | None = None
         self.cam_id: str | None = None
         self.cam: Camera | None = None
+        self.frame_source = None         # set by the main window: callable(cam_id) -> picture
         self.speed = SPEEDS["normal"]
         self._held: tuple | None = None
 
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 18, 18, 18)
-        v.setSpacing(12)
+        v.setSpacing(10)
         title = QLabel(tr("Move camera"))
         title.setObjectName("H1")
         v.addWidget(title)
@@ -136,12 +187,12 @@ class PtzPanel(QFrame):
                                         (G_PREV, (1, 0), (-1, 0), tr("Left")),
                                         (G_NEXT, (1, 2), (1, 0), tr("Right")),
                                         (G_CHEVRON_DOWN, (2, 1), (0, -1), tr("Down"))):
-            b = self._pad_button(glyph, tip, 64)
+            b = self._pad_button(glyph, tip + "  ·  " + tr("Tip: the arrow keys move the camera too."), 56)
             b.pressed.connect(lambda vec=vec: self._start((vec[0], vec[1], 0.0)))
             b.released.connect(self._stop)
             pad.addWidget(b, r, c)
         hub = QLabel()
-        hub.setFixedSize(64, 64)
+        hub.setFixedSize(56, 56)
         hub.setObjectName("PadHub")
         pad.addWidget(hub, 1, 1)
         padw = QWidget()
@@ -204,7 +255,11 @@ class PtzPanel(QFrame):
         self.presets.setCursor(Qt.PointingHandCursor)
         self.presets.setToolTip(tr("Click to move the camera there. Right-click to update or delete."))
         self.presets.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.presets.itemClicked.connect(lambda it: self._send("goto", it.data(Qt.UserRole)))
+        self.presets.setIconSize(THUMB)
+        self.presets.setWordWrap(True)
+        self.presets.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.presets.setTextElideMode(Qt.ElideRight)
+        self.presets.itemClicked.connect(lambda it: self._send("goto", (it.data(Qt.UserRole), it.text())))
         self.presets.customContextMenuRequested.connect(self._preset_menu)
         v.addWidget(self.presets, 1)
         self.no_presets = QLabel(tr("None yet. Point the camera, then save the position."))
@@ -216,10 +271,6 @@ class PtzPanel(QFrame):
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.clicked.connect(self._save_preset)
         v.addWidget(self.btn_save)
-        hint = QLabel(tr("Tip: the arrow keys move the camera too."))
-        hint.setObjectName("Dim")
-        hint.setWordWrap(True)
-        v.addWidget(hint)
         self._set_enabled(False)
 
     def _pad_button(self, glyph, tip, size, text=""):
@@ -253,6 +304,7 @@ class PtzPanel(QFrame):
             if ctrl:
                 ctrl.close()
             ctrl = cache[cam.id] = PtzController(cam, self.bridge)
+        ctrl.frame_source = self.frame_source
         self.ctrl = ctrl
         info = ctrl.info
         if info is None:
@@ -320,11 +372,41 @@ class PtzPanel(QFrame):
                     lambda: self._send("remove", it.data(Qt.UserRole)))
         m.exec(self.presets.viewport().mapToGlobal(pos))
 
+    def _thumb(self, token: str) -> QIcon:
+        """The position's reference picture with rounded corners (a placeholder if none yet)."""
+        pm = QPixmap(THUMB * 2)
+        pm.setDevicePixelRatio(2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        rect = QRectF(0, 0, THUMB.width(), THUMB.height())
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 3, 3)
+        p.setClipPath(clip)
+        path = align.ref_path(self.cam_id, token) if self.cam_id else ""
+        src = QPixmap(path) if path and os.path.exists(path) else QPixmap()
+        if not src.isNull():
+            src = src.scaled(THUMB * 2, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            p.drawPixmap(rect, src, QRectF((src.width() - THUMB.width() * 2) / 2,
+                                           (src.height() - THUMB.height() * 2) / 2,
+                                           THUMB.width() * 2, THUMB.height() * 2))
+        else:
+            p.fillRect(rect, QColor(ALCOVE))
+            glyph_icon(G_CAMERA, DIM).paint(p, rect.adjusted(26, 9, -26, -9).toRect())
+        p.end()
+        return QIcon(pm)
+
     def _fill_presets(self, presets):
         self.presets.clear()
         for token, name in presets:
-            it = QListWidgetItem(name)
+            it = QListWidgetItem(self._thumb(token), name)
             it.setData(Qt.UserRole, token)
+            it.setSizeHint(QSize(0, THUMB.height() + 12))
+            it.setToolTip(tr("Click to move the camera there. Right-click to update or delete.")
+                          if self.cam_id and os.path.exists(align.ref_path(self.cam_id, token)) else
+                          tr("No picture yet: point the camera exactly, then right-click > Update, "
+                             "so the app can correct the position by itself."))
             self.presets.addItem(it)
         self.no_presets.setVisible(not presets)
         self.presets.setVisible(bool(presets))
@@ -351,6 +433,20 @@ class PtzPanel(QFrame):
             self._fill_presets(payload)
         elif kind == "unsupported":
             self.availabilityChanged.emit(False)
+        elif kind == "aligning":
+            self.state.setText(tr("Lining up “{name}” with its picture…", name=payload))
+        elif kind == "aligned":
+            name, result, pulses = payload
+            self.state.setText({
+                "aligned": tr("“{name}”: lined up with its picture.", name=name) if pulses else
+                           tr("“{name}”: already in place.", name=name),
+                "no-match": tr("“{name}”: couldn't recognise the view. Point the camera by hand "
+                               "and use Update.", name=name),
+                "gave-up": tr("“{name}”: nearly there; couldn't line it up exactly.", name=name),
+                "no-picture": tr("“{name}”: no live picture to check the position.", name=name),
+                "frozen": tr("“{name}”: the video froze, so the position couldn't be checked.",
+                             name=name),
+            }.get(result, ""))
         elif kind == "updated":
             self.state.setText(tr("“{name}” now points here.", name=payload))
         elif kind == "error":

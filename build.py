@@ -97,6 +97,8 @@ a = Analysis([{main!r}], pathex=[{root!r}],
              excludes=['tkinter', 'PIL'])
 def keep(entry):
     dest = entry[0].replace(os.sep, '/')
+    if 'opencv_videoio_ffmpeg' in dest:
+        return False
     return not any(dest.endswith('PySide6/' + p.replace(os.sep, '/')) or ('PySide6/' + p.replace(os.sep, '/') + '/') in dest
                    for p in PRUNE)
 a.binaries = [e for e in a.binaries if keep(e)]
@@ -180,10 +182,17 @@ def main():
         "--add-data", f"{os.path.join(ROOT, 'app', 'fonts')}{sep}app/fonts",
         "--exclude-module", "tkinter",
         "--exclude-module", "PIL",
+        "--exclude-module", "matplotlib",
     ])
 
     out = os.path.join(DIST, NAME)
     prune(os.path.join(out, "_internal", "PySide6"))
+    # OpenCV's own video decoder (FFmpeg): the app decodes video with VLC and uses OpenCV only
+    # to compare pictures
+    cv2_dir = os.path.join(out, "_internal", "cv2")
+    for f in os.listdir(cv2_dir) if os.path.isdir(cv2_dir) else []:
+        if f.startswith("opencv_videoio_ffmpeg"):
+            os.remove(os.path.join(cv2_dir, f))
     from app import APP_VERSION
     zip_base = os.path.join(DIST, f"{NAME}-{APP_VERSION}-win64-portable")
     shutil.make_archive(zip_base, "zip", DIST, NAME)

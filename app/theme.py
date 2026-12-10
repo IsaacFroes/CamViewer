@@ -288,16 +288,16 @@ QFrame#Frame[selected="true"] {{ background: {AMBER}; }}
 QFrame#Mat {{ background: {MAT}; border: none; }}
 
 QFrame#PtzPanel {{ background: {ALCOVE}; border-radius: 10px; }}
-QPushButton#Pad {{ background: {MAT}; color: {INK}; border: 2px solid {MAT}; border-radius: 32px; padding: 0; }}
+QPushButton#Pad {{ background: {MAT}; color: {INK}; border: 2px solid {MAT}; border-radius: 28px; padding: 0; }}
 QPushButton#Pad:hover {{ background: {MAT_HOVER}; border-color: {AMBER}; }}
 QPushButton#Pad:pressed {{ background: {AMBER}; border-color: {AMBER}; }}
 QPushButton#Pad:disabled {{ background: #5C6358; border-color: #5C6358; }}
 QPushButton#PadWide {{ background: {MAT}; color: {INK}; border: 2px solid {MAT}; border-radius: 8px; padding: 0 6px; }}
 QPushButton#PadWide:hover {{ background: {MAT_HOVER}; border-color: {AMBER}; }}
 QPushButton#PadWide:pressed {{ background: {AMBER}; border-color: {AMBER}; }}
-QLabel#PadHub {{ background: {WALL}; border-radius: 32px; }}
-QListWidget#Presets {{ background: transparent; border: none; outline: none; font-family: "{CARD_FONT}"; font-size: 12pt; font-weight: 700; }}
-QListWidget#Presets::item {{ background: {MAT}; color: {INK}; border-radius: 3px; padding: 8px 10px; margin: 3px 0; }}
+QLabel#PadHub {{ background: {WALL}; border-radius: 28px; }}
+QListWidget#Presets {{ background: transparent; border: none; outline: none; font-family: "{CARD_FONT}"; font-size: 11pt; font-weight: 700; }}
+QListWidget#Presets::item {{ background: {MAT}; color: {INK}; border-radius: 3px; padding: 4px 8px 4px 4px; margin: 2px 0; }}
 QListWidget#Presets::item:hover {{ background: {MAT_HOVER}; }}
 QListWidget#Presets::item:selected {{ background: {AMBER}; color: {INK}; }}
 QMenu {{ background: {MAT}; color: {INK}; border: 1px solid #CFC9BB; padding: 5px; border-radius: 8px; }}
