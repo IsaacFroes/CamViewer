@@ -1,0 +1,174 @@
+/// One camera, large, with its remote control.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../i18n.dart';
+import '../models.dart';
+import '../store.dart';
+import '../theme.dart';
+import 'actions.dart';
+import 'camera_feed.dart';
+import 'ptz_panel.dart';
+
+class SinglePage extends StatefulWidget {
+  const SinglePage({super.key, required this.store, required this.cameraId});
+  final Store store;
+  final String cameraId;
+
+  @override
+  State<SinglePage> createState() => _SinglePageState();
+}
+
+class _SinglePageState extends State<SinglePage> {
+  final _feedKey = GlobalKey<CameraFeedState>();
+  bool _full = false;
+
+  Camera? get cam => widget.store.get(widget.cameraId);
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  void _toggleFull() {
+    setState(() => _full = !_full);
+    SystemChrome.setEnabledSystemUIMode(_full ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+  }
+
+  void _toggleQuality(Camera c) {
+    c.lightView = !c.lightView;
+    widget.store.update(c);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(c.lightView
+              ? tr('{name}: light picture, quicker on a weak connection.', {'name': c.name})
+              : tr('{name}: sharp picture.', {'name': c.name}))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.store, appVisible]),
+      builder: (context, _) {
+        final c = cam;
+        if (c == null) return const Scaffold();
+        final state = feedOf(c.id);
+        final video = AspectRatio(
+          aspectRatio: 16 / 9,
+          child: GestureDetector(
+            onDoubleTap: _toggleFull,
+            child: appVisible.value
+                ? CameraFeed(
+                    key: _feedKey,
+                    camera: c,
+                    state: state,
+                    sub: c.lightView,
+                    fit: BoxFit.contain,
+                    onRelocated: (ip) => relocated(context, widget.store, c, ip),
+                  )
+                : const ColoredBox(color: videoBg),
+          ),
+        );
+        if (_full) {
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: GestureDetector(
+              onTap: _toggleFull,
+              child: Center(child: video),
+            ),
+          );
+        }
+        final tools = Row(children: [
+          if (c.hasSubStream)
+            Tooltip(
+              message: c.lightView
+                  ? tr('Light picture: quicker on a weak connection. Tap for the sharp picture.')
+                  : tr('Sharp picture. Tap for the light picture if it lags or freezes.'),
+              child: ActionChip(
+                label: Text(c.lightView ? 'SD' : 'HD',
+                    style: const TextStyle(fontWeight: FontWeight.w800, color: ink, letterSpacing: 1)),
+                backgroundColor: c.lightView ? mat : amber,
+                side: BorderSide.none,
+                onPressed: () => _toggleQuality(c),
+              ),
+            ),
+          const Spacer(),
+          IconButton(
+            tooltip: tr('Take snapshot'),
+            icon: const Icon(Icons.photo_camera_outlined),
+            onPressed: () => takeSnapshot(context, c, _feedKey.currentState),
+          ),
+          IconButton(
+            tooltip: tr('Reconnect'),
+            icon: const Icon(Icons.refresh),
+            onPressed: () => _feedKey.currentState?.reconnect(),
+          ),
+          IconButton(
+            tooltip: tr('Full screen'),
+            icon: const Icon(Icons.fullscreen),
+            onPressed: _toggleFull,
+          ),
+        ]);
+        final panel = PtzPanel(
+          camera: c,
+          store: widget.store,
+          snapshot: () async => await _feedKey.currentState?.snapshot(),
+        );
+        return Scaffold(
+          appBar: AppBar(
+            title: ListenableBuilder(
+              listenable: state,
+              builder: (context, _) => Row(children: [
+                StatusMark(state.status, size: 12),
+                const SizedBox(width: 10),
+                Flexible(child: Text(c.name, overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
+            actions: [
+              IconButton(
+                tooltip: tr('Edit…'),
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => editCamera(context, widget.store, c),
+              ),
+            ],
+          ),
+          body: OrientationBuilder(builder: (context, o) {
+            if (o == Orientation.landscape) {
+              return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 6, 12),
+                  child: Column(children: [_frame(video), tools]),
+                )),
+                SizedBox(
+                  width: 340,
+                  child: ListView(padding: const EdgeInsets.fromLTRB(6, 0, 16, 24), children: [panel]),
+                ),
+              ]);
+            }
+            return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 96), children: [
+              _frame(video),
+              tools,
+              const SizedBox(height: 4),
+              panel,
+            ]);
+          }),
+        );
+      },
+    );
+  }
+
+  Widget _frame(Widget child) => Container(
+        decoration: BoxDecoration(
+          color: walnut,
+          borderRadius: BorderRadius.circular(3),
+          boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 10, offset: Offset(0, 4))],
+        ),
+        padding: const EdgeInsets.all(5),
+        child: ClipRRect(borderRadius: BorderRadius.circular(1), child: child),
+      );
+}
