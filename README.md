@@ -41,6 +41,13 @@ Without installing: copy `dist\CamViewer-1.4.0-win64-portable.zip` to the other 
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 
+## Android
+
+There is an Android version in [mobile/](mobile/): the same camera wall, PTZ remote with saved
+positions and network scan. Download the APK (`CamViewer-android-arm64.apk`) from the
+[releases](https://github.com/IsaacFroes/CamViewer/releases) page, or see
+[mobile/README.md](mobile/README.md) to build it.
+
 ## Building from source
 
 Needs Python 3.12 and 64-bit VLC installed on the build PC. VLC's engine is copied into the app.
