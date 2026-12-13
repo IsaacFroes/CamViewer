@@ -52,7 +52,9 @@ certificate.
 - **OpenWrt** (always on): `home/openwrt/camviewer-tunnel`, a procd service using dropbear's
   `dbclient`.
 - **Windows**: `home/camviewer-tunnel.ps1 -Server camrelay@<server>`; to keep it running,
-  register it as a scheduled task at logon.
+  register it as a scheduled task at logon. Only on a PC that stays on the cameras' network:
+  on another network it would hand the server whatever answers at those addresses, and the
+  relay is down whenever the PC is off.
 
 The forwards (`server port:camera address:camera port`) must match `rtsp_port` and
 `onvif_port` in relay.json. Give the cameras fixed addresses (a DHCP reservation or a static

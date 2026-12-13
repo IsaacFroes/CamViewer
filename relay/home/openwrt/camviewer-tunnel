@@ -6,6 +6,10 @@
 #   dropbearkey -y -f /etc/dropbear/camrelay_key | grep ^ssh-   -> relay.json "tunnel_keys"
 #   cp camviewer-tunnel /etc/init.d/ && chmod +x /etc/init.d/camviewer-tunnel
 #   edit SERVER / FORWARDS below, then: /etc/init.d/camviewer-tunnel enable && ... start
+#
+# Pin the server: put "<host> <its /etc/ssh/ssh_host_ed25519_key.pub>" in /root/.ssh/known_hosts
+# (otherwise -y trusts the first key it sees). To survive a sysupgrade, list this file, the key
+# and known_hosts in /etc/sysupgrade.conf.
 
 START=99
 USE_PROCD=1
@@ -17,11 +21,14 @@ FORWARDS="18554:192.168.1.10:554 18899:192.168.1.10:8899"
 
 start_service() {
 	procd_open_instance
-	set -- /usr/bin/dbclient -N -T -y -K 20 -i "$KEY"
+	# a stale session on the server may still hold the ports: exit, and procd retries
+	set -- /usr/bin/dbclient -N -T -y -K 20 -o ExitOnForwardFailure=yes -i "$KEY"
 	for f in $FORWARDS; do
 		set -- "$@" -R "127.0.0.1:$f"
 	done
 	procd_set_param command "$@" "$SERVER"
+	# procd starts services with HOME=/, and dbclient reads ~/.ssh/known_hosts
+	procd_set_param env HOME=/root
 	# reconnect forever: every 15 s after a drop
 	procd_set_param respawn 0 15 0
 	procd_set_param stderr 1
