@@ -44,7 +44,7 @@ The first time it runs, Windows SmartScreen may warn about an unknown publisher.
 ## Android
 
 There is an Android version in [mobile/](mobile/): the same camera wall, PTZ remote with saved
-positions and network scan. Download the APK (`CamViewer-android-arm64.apk`) from the
+positions (lined up by their picture, in HD) and network scan. Download the APK (`CamViewer-android-arm64.apk`) from the
 [releases](https://github.com/IsaacFroes/CamViewer/releases) page, or see
 [mobile/README.md](mobile/README.md) to build it.
 

@@ -4,9 +4,12 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../align/align.dart';
+import '../align/aligner.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../net/onvif.dart';
@@ -37,13 +40,50 @@ class PtzController {
   }
 }
 
+/// The alignment loop's hands on the camera: pulses go through the same queue as the arrows,
+/// and a pulse cut short by the user is stopped before the user's own command runs.
+class _Motor implements PtzMotor {
+  _Motor(this.ctrl);
+  final PtzController ctrl;
+  bool moving = false;
+
+  @override
+  Future<void> move(double pan, double tilt) {
+    moving = true;
+    return ctrl.run((p) => p.move(pan, tilt));
+  }
+
+  @override
+  Future<void> stop() {
+    if (!moving) return Future.value();
+    moving = false;
+    return ctrl.run((p) => p.stop());
+  }
+}
+
 class PtzPanel extends StatefulWidget {
-  const PtzPanel({super.key, required this.camera, required this.store, required this.snapshot});
+  const PtzPanel({
+    super.key,
+    required this.camera,
+    required this.store,
+    required this.snapshot,
+    required this.holdSharp,
+    required this.releaseSharp,
+    required this.onProgress,
+  });
   final Camera camera;
   final Store store;
 
-  /// Takes the current picture (for a saved position's thumbnail).
+  /// The current picture (JPEG, small), or null without live video.
   final Future<Uint8List?> Function() snapshot;
+
+  /// Switch the view to the sharp (main) stream until [releaseSharp]: positions are lined up and
+  /// their pictures taken in HD. Resolves once it plays (false if it doesn't).
+  final Future<bool> Function() holdSharp;
+  final VoidCallback releaseSharp;
+
+  /// Progress of lining up a position, for the overlay on the video (null = nothing to show).
+  final void Function(AlignProgress?) onProgress;
 
   @override
   State<PtzPanel> createState() => _PtzPanelState();
@@ -57,8 +97,12 @@ class _PtzPanelState extends State<PtzPanel> {
   String _speed = 'normal';
   bool _held = false;
   String? _busy; // token of the position being saved/updated
+  late final _motor = _Motor(_ctrl);
+  int _gen = 0; // bumped by every command from the user: ends a correction in progress
+  int? _aligning; // _gen of the correction in progress
 
   Camera get cam => widget.camera;
+  Directory get _pictures => widget.store.picturesDir;
 
   @override
   void initState() {
@@ -88,9 +132,23 @@ class _PtzPanelState extends State<PtzPanel> {
 
   @override
   void dispose() {
+    _interrupt(quiet: true);
     if (_held) _ctrl.run((p) => p.stop()).ignore();
     super.dispose();
   }
+
+  /// A new command from the user: end the correction in progress (stopping its pulse first, so
+  /// the stop can't land after the user's own command).
+  void _interrupt({bool quiet = false}) {
+    _gen++;
+    if (_motor.moving) _motor.stop().ignore();
+    if (_aligning != null) {
+      _aligning = null;
+      if (!quiet) widget.onProgress(AlignProgress(name: '', done: 'aborted'));
+    }
+  }
+
+  bool get _showCorrection => widget.store.settings['align_overlay'] != false;
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -107,6 +165,7 @@ class _PtzPanelState extends State<PtzPanel> {
     HapticFeedback.selectionClick();
     final s = speeds[_speed]!;
     if (cam.flipPan) pan = -pan;
+    _interrupt();
     _held = true;
     _send((p) => p.move(pan * s, tilt * s, zoom * s));
   }
@@ -117,35 +176,108 @@ class _PtzPanelState extends State<PtzPanel> {
     _send((p) => p.stop());
   }
 
-  File _picture(String token) =>
-      File('${widget.store.picturesDir.path}/${cam.id}/${token.replaceAll(RegExp(r'[^\w.-]'), '_')}.jpg');
+  File _picture(String token) => refFile(_pictures, cam.id, token);
 
-  Future<void> _savePicture(String token) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final jpg = await widget.snapshot();
-    if (jpg == null) return;
-    final f = _picture(token);
-    await f.parent.create(recursive: true);
-    await f.writeAsBytes(jpg);
-    await FileImage(f).evict();
+  Aligner _aligner(int gen, {void Function(String, Estimate?, int)? onProgress}) => Aligner(
+        motor: _motor,
+        grab: widget.snapshot,
+        pictures: _pictures,
+        camId: cam.id,
+        flipPan: cam.flipPan,
+        aborted: () => !mounted || _gen != gen,
+        onProgress: onProgress,
+        log: kDebugMode ? (m) => debugPrint('align ${cam.name}: $m') : null,
+      );
+
+  /// Keep a sharp picture of what this position looks like: the thumbnail, and what "go to
+  /// position" lines the camera up with afterwards.
+  Future<bool> _savePicture(String token) async {
+    final gen = _gen;
+    await widget.holdSharp();
+    try {
+      final frame = await _aligner(gen).waitStill(settle: 0.3, timeout: 8);
+      if (frame == null) return false;
+      final f = _picture(token);
+      await saveRef(f, frame);
+      await FileImage(f).evict();
+      await ResizeImage(FileImage(f), width: 400).evict();
+      return true;
+    } finally {
+      widget.releaseSharp();
+    }
   }
 
+  /// Go to a saved position, then nudge the camera until the picture matches the saved one.
   Future<void> _goto(SavedPosition pos) async {
     HapticFeedback.selectionClick();
-    _toast(tr('Going to “{name}”…', {'name': pos.name}));
-    _send((p) => p.gotoPreset(pos.token));
+    _interrupt(quiet: true);
+    final gen = _gen;
+    final f = _picture(pos.token);
+    if (!f.existsSync()) {
+      _toast(tr('Going to “{name}”…', {'name': pos.name}));
+      _send((p) => p.gotoPreset(pos.token));
+      return;
+    }
+    _aligning = gen;
+    void show(String stage, Estimate? e, int step) {
+      if (_aligning == gen && mounted) widget.onProgress(AlignProgress(name: pos.name, stage: stage, est: e, step: step));
+    }
+
+    if (!_showCorrection) _toast(tr('Lining up “{name}” with its picture…', {'name': pos.name}));
+    show('arrive', null, 0);
+    var result = 'aborted', pulses = 0;
+    var sharp = false;
+    try {
+      final before = await widget.snapshot();
+      await _ctrl.run((p) => p.gotoPreset(pos.token));
+      final ref = await f.readAsBytes();
+      sharp = true;
+      await widget.holdSharp(); // the camera travels meanwhile
+      final a = _aligner(gen, onProgress: show);
+      // let the preset move finish and show up in the (possibly late) video first, unless the
+      // camera was already looking at the position
+      if (before != null && await difference(before, ref) > 0.02 && await a.waitMoved(before, 0.05) == null) {
+        result = a.aborted() ? 'aborted' : (a.frozen ? 'frozen' : 'no-picture');
+      } else {
+        (result, pulses) = await a.run(ref);
+      }
+    } catch (e) {
+      if (_aligning == gen) {
+        _aligning = null;
+        widget.onProgress(null);
+        _toast(tr("The camera didn't respond: {reason}", {'reason': e}));
+      }
+      return;
+    } finally {
+      if (sharp) widget.releaseSharp();
+    }
+    if (_aligning != gen || !mounted) return; // the user took over: _interrupt said so already
+    _aligning = null;
+    widget.onProgress(AlignProgress(name: pos.name, done: result, pulses: pulses));
+    final msg = {
+      'aligned': pulses > 0
+          ? tr('“{name}”: lined up with its picture.', {'name': pos.name})
+          : tr('“{name}”: already in place.', {'name': pos.name}),
+      'no-match': tr("“{name}”: couldn't recognise the view. Point the camera by hand and use Update.",
+          {'name': pos.name}),
+      'gave-up': tr("“{name}”: nearly there; couldn't line it up exactly.", {'name': pos.name}),
+      'no-picture': tr('“{name}”: no live picture to check the position.', {'name': pos.name}),
+      'frozen': tr("“{name}”: the video froze, so the position couldn't be checked.", {'name': pos.name}),
+    }[result];
+    if (msg != null) _toast(msg);
   }
 
   Future<void> _saveNew() async {
     final name = await _askName(tr('Position {n}', {'n': _presets.length + 1}));
     if (name == null) return;
+    _interrupt();
     try {
       final token = await _ctrl.run((p) => p.setPreset(name));
       setState(() => _busy = token);
-      await _savePicture(token);
+      final kept = await _savePicture(token);
       final list = await _ctrl.run((p) => p.presets());
       if (mounted) setState(() => _presets = list);
-      _toast(tr('Saved “{name}”.', {'name': name}));
+      _toast(tr('Saved “{name}”.', {'name': name}) + (kept ? '' : ' ${tr("No picture was kept: the video isn't playing.")}'));
     } catch (e) {
       _toast(tr("The camera didn't respond: {reason}", {'reason': e}));
     } finally {
@@ -154,11 +286,13 @@ class _PtzPanelState extends State<PtzPanel> {
   }
 
   Future<void> _update(SavedPosition pos) async {
+    _interrupt();
     setState(() => _busy = pos.token);
     try {
       await _ctrl.run((p) => p.setPreset(pos.name, token: pos.token));
-      await _savePicture(pos.token);
-      _toast(tr('“{name}” now points here.', {'name': pos.name}));
+      final kept = await _savePicture(pos.token);
+      _toast(tr('“{name}” now points here.', {'name': pos.name}) +
+          (kept ? '' : ' ${tr("No picture was kept: the video isn't playing.")}'));
     } catch (e) {
       _toast(tr("The camera didn't respond: {reason}", {'reason': e}));
     } finally {
@@ -167,6 +301,7 @@ class _PtzPanelState extends State<PtzPanel> {
   }
 
   Future<void> _remove(SavedPosition pos) async {
+    _interrupt();
     try {
       await _ctrl.run((p) => p.removePreset(pos.token));
       final f = _picture(pos.token);
@@ -291,6 +426,20 @@ class _PtzPanelState extends State<PtzPanel> {
         onChanged: (v) {
           setState(() => cam.flipPan = v);
           widget.store.update(cam);
+        },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        activeThumbColor: amber,
+        title: Text(tr('Show the correction on the picture'), style: const TextStyle(color: mat, fontSize: 15)),
+        subtitle: Text(
+            tr("While a saved position is being lined up with its picture, draw the picture's outline and the remaining error over the video."),
+            style: const TextStyle(color: dim, fontSize: 12.5)),
+        value: _showCorrection,
+        onChanged: (v) {
+          setState(() => widget.store.settings['align_overlay'] = v);
+          if (!v) widget.onProgress(null);
+          widget.store.save();
         },
       ),
       const SizedBox(height: 6),

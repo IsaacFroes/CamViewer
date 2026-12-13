@@ -1,14 +1,18 @@
 /// One camera, large, with its remote control.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../align/aligner.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'actions.dart';
+import 'align_overlay.dart';
 import 'camera_feed.dart';
 import 'ptz_panel.dart';
 
@@ -23,14 +27,36 @@ class SinglePage extends StatefulWidget {
 
 class _SinglePageState extends State<SinglePage> {
   final _feedKey = GlobalKey<CameraFeedState>();
+  final _align = ValueNotifier<AlignProgress?>(null);
   bool _full = false;
+  int _sharpUsers = 0; // lining up / taking a position's picture: they need the HD stream
+  bool _sharp = false; // showing HD for them (stays a moment after, so taps in a row don't flip-flop)
+  Timer? _sharpOff;
 
   Camera? get cam => widget.store.get(widget.cameraId);
 
   @override
   void dispose() {
+    _sharpOff?.cancel();
+    _align.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  Future<bool> _holdSharp() async {
+    _sharpOff?.cancel();
+    _sharpUsers++;
+    if (!_sharp) setState(() => _sharp = true);
+    await WidgetsBinding.instance.endOfFrame; // the feed switches streams on this rebuild
+    return await _feedKey.currentState?.waitLive(sub: false) ?? false;
+  }
+
+  void _releaseSharp() {
+    if (--_sharpUsers > 0) return;
+    _sharpOff?.cancel();
+    _sharpOff = Timer(const Duration(seconds: 4), () {
+      if (mounted && _sharpUsers == 0) setState(() => _sharp = false);
+    });
   }
 
   void _toggleFull() {
@@ -66,9 +92,10 @@ class _SinglePageState extends State<SinglePage> {
                     key: _feedKey,
                     camera: c,
                     state: state,
-                    sub: c.lightView,
+                    sub: c.lightView && !_sharp,
                     fit: BoxFit.contain,
                     onRelocated: (ip) => relocated(context, widget.store, c, ip),
+                    overlay: widget.store.settings['align_overlay'] != false ? AlignOverlay(progress: _align) : null,
                   )
                 : const ColoredBox(color: videoBg),
           ),
@@ -82,6 +109,7 @@ class _SinglePageState extends State<SinglePage> {
             ),
           );
         }
+        final sd = c.lightView && !_sharp; // what plays now (HD while lining up a position)
         final tools = Row(children: [
           if (c.hasSubStream)
             Tooltip(
@@ -89,9 +117,9 @@ class _SinglePageState extends State<SinglePage> {
                   ? tr('Light picture: quicker on a weak connection. Tap for the sharp picture.')
                   : tr('Sharp picture. Tap for the light picture if it lags or freezes.'),
               child: ActionChip(
-                label: Text(c.lightView ? 'SD' : 'HD',
+                label: Text(sd ? 'SD' : 'HD',
                     style: const TextStyle(fontWeight: FontWeight.w800, color: ink, letterSpacing: 1)),
-                backgroundColor: c.lightView ? mat : amber,
+                backgroundColor: sd ? mat : amber,
                 side: BorderSide.none,
                 onPressed: () => _toggleQuality(c),
               ),
@@ -116,7 +144,10 @@ class _SinglePageState extends State<SinglePage> {
         final panel = PtzPanel(
           camera: c,
           store: widget.store,
-          snapshot: () async => await _feedKey.currentState?.snapshot(),
+          snapshot: () async => await _feedKey.currentState?.frame(),
+          holdSharp: _holdSharp,
+          releaseSharp: _releaseSharp,
+          onProgress: (p) => _align.value = p,
         );
         return Scaffold(
           appBar: AppBar(
@@ -150,11 +181,16 @@ class _SinglePageState extends State<SinglePage> {
                 ),
               ]);
             }
-            return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 96), children: [
-              _frame(video),
-              tools,
-              const SizedBox(height: 4),
-              panel,
+            // the video stays put while the controls scroll: it must keep playing (and stay in
+            // view) while a saved position further down is being lined up
+            return Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(children: [_frame(video), tools]),
+              ),
+              Expanded(
+                child: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 96), children: [panel]),
+              ),
             ]);
           }),
         );
