@@ -161,4 +161,31 @@ const _pt = {
   'Asking cameras to identify themselves…': 'Pedindo para as câmeras se identificarem…',
   'Checking {n} addresses on {nets}…': 'Verificando {n} endereços em {nets}…',
   'Identifying cameras…': 'Identificando câmeras…',
+  // position correction (lining a saved position up with its picture)
+  'Show the correction on the picture': 'Ver correção na imagem',
+  "While a saved position is being lined up with its picture, draw the picture's outline and the remaining error over the video.":
+      'Enquanto uma posição salva é acertada pela foto, mostra o contorno da foto e o erro que falta por cima do vídeo.',
+  '“{name}” lined up': '“{name}” no lugar',
+  '“{name}”: view not recognised': '“{name}”: imagem não reconhecida',
+  '“{name}”: nearly there': '“{name}”: quase lá',
+  '“{name}”: video froze': '“{name}”: o vídeo travou',
+  '“{name}”: no picture': '“{name}”: sem imagem',
+  'Correction stopped': 'Correção interrompida',
+  'going to the position…': 'indo para a posição…',
+  'comparing with the picture…': 'comparando com a foto…',
+  'nudging the camera…': 'ajustando a câmera…',
+  'waiting for the video to catch up…': 'esperando o vídeo atualizar…',
+  'Lining up “{name}”': 'Acertando “{name}”',
+  'step {n}': 'passo {n}',
+  'off by {p}%': 'erro de {p}%',
+  'Lining up “{name}” with its picture…': 'Acertando “{name}” pela foto…',
+  '“{name}”: lined up with its picture.': '“{name}”: posição corrigida pela foto.',
+  '“{name}”: already in place.': '“{name}”: já está no lugar.',
+  "“{name}”: couldn't recognise the view. Point the camera by hand and use Update.":
+      '“{name}”: não reconheci a imagem. Aponte a câmera manualmente e use Atualizar.',
+  "“{name}”: nearly there; couldn't line it up exactly.": '“{name}”: quase lá; não consegui acertar exatamente.',
+  '“{name}”: no live picture to check the position.': '“{name}”: sem imagem ao vivo para conferir a posição.',
+  "“{name}”: the video froze, so the position couldn't be checked.":
+      '“{name}”: o vídeo travou, então não deu para conferir a posição.',
+  "No picture was kept: the video isn't playing.": 'Nenhuma foto guardada: o vídeo não está passando.',
 };

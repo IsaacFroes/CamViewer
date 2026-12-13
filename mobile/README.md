@@ -12,6 +12,14 @@ Windows app, written in Flutter.
 - **PTZ remote** (ONVIF): hold an arrow to move, zoom, choose the speed, swap left and right.
   Saved positions show a picture: tap one to go there, hold it to update it to where the camera
   points now, or to delete it.
+- **Position correction**: cheap PTZ motors slip, so after "go to position" the app compares
+  the live picture with the position's saved picture (OpenCV: SIFT, ORB and edge phase
+  correlation) and nudges the camera until they line up, learning how far each pulse moves
+  it. *Show the correction on the picture* draws the saved picture's outline, an arrow and the
+  remaining error over the video. Tapping any control stops a correction.
+- **HD pictures for positions**: saving or updating a position, and lining one up, switch the
+  view to the sharp (main) stream for the moment it takes, then back to SD. The last picture
+  stays on screen while the stream switches.
 - **Add a camera** by IP, with Auto-detect (tries every known brand) and Test connection.
 - **Scan network**: ONVIF WS-Discovery, the XMEye broadcast and a port sweep of the Wi-Fi /24.
 - Finds a camera again by its RTSP identity when the router gives it a new IP address.
@@ -19,9 +27,6 @@ Windows app, written in Flutter.
 
 Passwords are kept in the Android keystore (flutter_secure_storage). Streams close while the app
 is in the background.
-
-Not in this version yet: lining up saved positions by their picture (OpenCV) as the Windows
-app does.
 
 ## Build
 
@@ -36,3 +41,10 @@ store.
 
 Video is played by [media_kit](https://github.com/media-kit/media-kit) (libmpv). The x86 Android
 emulator often has no OpenGL ES for it, so check video on a real phone.
+
+OpenCV comes from [dartcv4](https://pub.dev/packages/dartcv4), built from source by its native
+assets hook (the first build takes a few minutes); `pubspec.yaml` lists the modules it needs.
+The pictures used for lining up are copied from the screen, not asked of the player: an mpv
+screenshot of the HD stream pauses the video for most of a second, and on a weak Wi-Fi link the
+video then never catches up. `dart run tool/align_check.dart <dir>` runs the comparison on a
+folder of pictures (`preset_0.jpg` against the others), to check it against the Windows app.
