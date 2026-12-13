@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'i18n.dart';
+import 'net/relay.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui/camera_feed.dart';
@@ -11,6 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   final store = await Store.open();
+  await Relay.instance.load(store);
   setLanguage((store.settings['language'] as String?) ?? systemLanguage());
   runApp(CamViewerApp(store: store));
 }

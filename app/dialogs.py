@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayou
 from . import discovery
 from .config import Camera, Store
 from .presets import DETECT_ORDER, PRESETS, mask_url, preset_label, preset_paths
+from .relay import RELAY, RelayError, fetch_cameras, normalize_address
 from .rtsp import ProbeResult, describe_result, probe, tcp_open
 from .i18n import tr
 from .theme import DIM, ERR_COLOR, G_CHEVRON_DOWN, G_EYE, G_NEXT, OK_COLOR, glyph_icon
@@ -544,3 +545,106 @@ class ScanDialog(QDialog):
     def done(self, r):
         self._cancel.set()
         super().done(r)
+
+
+# ====================================================================== cloud relay
+class RelayDialog(QDialog):
+    """Address and key of the cloud relay (relay/ in the repository), with a test."""
+
+    def __init__(self, settings: dict, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.changed = False
+        self.setWindowTitle(tr("Cloud relay"))
+        self.setMinimumWidth(500)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(14)
+        title = QLabel(tr("Cloud relay"))
+        title.setObjectName("H1")
+        sub = QLabel(tr("Watch your cameras away from home through your own server. The app uses "
+                        "it only when a camera can't be reached directly."))
+        sub.setObjectName("Dim")
+        sub.setWordWrap(True)
+        root.addWidget(title)
+        root.addWidget(sub)
+
+        form = QFormLayout()
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        self.address = QLineEdit(RELAY.address)
+        self.address.setPlaceholderText("relay.example.org")
+        form.addRow(tr("Relay address"), self.address)
+        self.key = QLineEdit(RELAY.key)
+        self.key.setEchoMode(QLineEdit.Password)
+        eye = QAction(glyph_icon(G_EYE, DIM), tr("Show key"), self.key)
+        eye.triggered.connect(lambda: self.key.setEchoMode(
+            QLineEdit.Normal if self.key.echoMode() == QLineEdit.Password else QLineEdit.Password))
+        self.key.addAction(eye, QLineEdit.TrailingPosition)
+        form.addRow(tr("Key"), self.key)
+        root.addLayout(form)
+
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.result.setMinimumHeight(20)
+        root.addWidget(self.result)
+
+        btns = QHBoxLayout()
+        self.btn_test = QPushButton(tr("Test"))
+        btns.addWidget(self.btn_test)
+        if RELAY.configured:
+            off = QPushButton(tr("Turn off"))
+            off.clicked.connect(lambda: self._save(off=True))
+            btns.addWidget(off)
+        btns.addStretch(1)
+        cancel = QPushButton(tr("Cancel"))
+        save = QPushButton(tr("Save"))
+        save.setObjectName("Primary")
+        save.setDefault(True)
+        btns.addWidget(cancel)
+        btns.addWidget(save)
+        root.addLayout(btns)
+
+        self.btn_test.clicked.connect(self._test)
+        cancel.clicked.connect(self.reject)
+        save.clicked.connect(lambda: self._save())
+        (self.key if RELAY.address else self.address).setFocus()
+
+    def _show_result(self, ok: bool | None, text: str):
+        color = OK_COLOR if ok else (ERR_COLOR if ok is False else DIM)
+        icon = "✓  " if ok else ("✕  " if ok is False else "")
+        self.result.setStyleSheet(f"QLabel {{ color: {color}; }}")
+        self.result.setText(icon + text)
+
+    def _test(self):
+        address, key = normalize_address(self.address.text()), self.key.text()
+        if not address or not key.strip():
+            self._show_result(False, tr("Enter the relay's address and key."))
+            return
+        self.btn_test.setEnabled(False)
+        self._show_result(None, tr("Checking the relay…"))
+        run_async(self, lambda: fetch_cameras(address, key), self._on_test)
+
+    def _on_test(self, r):
+        self.btn_test.setEnabled(True)
+        if isinstance(r, RelayError):
+            self._show_result(False, tr("The relay refused the key.") if r.refused
+                              else tr("Couldn't reach the relay: {reason}", reason=str(r)))
+        elif isinstance(r, Exception):
+            self._show_result(False, str(r))
+        elif not r[1]:
+            self._show_result(True, tr("The relay answers, but has no cameras yet."))
+        else:
+            self._show_result(True, tr("The relay answers. Cameras on it: {names}",
+                                       names=", ".join(c.name for c in r[1])))
+
+    def _save(self, off: bool = False):
+        address = "" if off else normalize_address(self.address.text())
+        key = "" if off else self.key.text()
+        if not off and bool(address) != bool(key.strip()):
+            self._show_result(False, tr("Enter the relay's address and key."))
+            return
+        RELAY.save(self.settings, address, key)
+        self.changed = True
+        self.accept()

@@ -15,6 +15,7 @@ import '../align/align.dart' show shrinkFrame;
 import '../i18n.dart';
 import '../models.dart';
 import '../net/discovery.dart';
+import '../net/relay.dart';
 import '../theme.dart';
 
 /// Live state of one camera, shared by the wall, the single view and the app bar counter.
@@ -22,12 +23,19 @@ class FeedState extends ChangeNotifier {
   String status = 'connecting'; // connecting | online | offline
   String message = '';
   DateTime? lastSeen;
+  bool cloud = false; // playing through the cloud relay (the camera isn't reachable directly)
 
   void set(String s, [String msg = '']) {
     if (s == status && msg == message) return;
     status = s;
     message = msg;
     if (s == 'online') lastSeen = DateTime.now();
+    notifyListeners();
+  }
+
+  void setCloud(bool v) {
+    if (v == cloud) return;
+    cloud = v;
     notifyListeners();
   }
 }
@@ -76,7 +84,9 @@ class CameraFeedState extends State<CameraFeed> {
   DateTime _lastMove = DateTime.now();
   DateTime? _lastSearch;
   bool _hasVideo = false;
-  String _url = '';
+  String _key = ''; // the stream asked for (the camera's own URL), to notice changes
+  String _url = ''; // what plays: the same, or the cloud relay's URL for it
+  int _gen = 0; // each start; an older start still finding its way gives up
   final _aspect = ValueNotifier<double?>(null); // the video's width / height
   final _videoKey = GlobalKey(); // the picture alone (no overlay), for frame()
   ui.Image? _still; // the last picture, kept on screen while switching streams
@@ -140,11 +150,11 @@ class CameraFeedState extends State<CameraFeed> {
     super.didUpdateWidget(oldWidget);
     // restart after this build: _start() updates the shared state, which others are listening to
     String want() => widget.camera.url(sub: widget.sub && widget.camera.hasSubStream);
-    if (want() != _url) {
+    if (want() != _key) {
       scheduleMicrotask(() async {
-        if (!mounted || want() == _url) return;
+        if (!mounted || want() == _key) return;
         await _keepStill();
-        if (mounted && want() != _url) _start();
+        if (mounted && want() != _key) _start();
       });
     }
   }
@@ -181,8 +191,15 @@ class CameraFeedState extends State<CameraFeed> {
     _watch?.cancel();
     _hasVideo = false;
     _onlineAt = null;
-    _url = widget.camera.url(sub: widget.sub && widget.camera.hasSubStream);
+    final gen = ++_gen;
+    final sub = widget.sub && widget.camera.hasSubStream;
+    _key = widget.camera.url(sub: sub);
     _s.set('connecting', tr('Connecting…'));
+    // away from home: through the cloud relay, if one is set up and serves this camera
+    final rc = await viaRelay(widget.camera);
+    if (!mounted || gen != _gen) return;
+    _url = rc == null ? _key : Relay.instance.videoUrl(rc, sub: sub);
+    _s.setCloud(rc != null);
     final native = _player.platform;
     if (native is NativePlayer) {
       // Live view: TCP survives weak Wi-Fi; no buffering so the picture stays current.
@@ -227,7 +244,7 @@ class CameraFeedState extends State<CameraFeed> {
   /// The router may have given the camera a new address: look for it by its RTSP identity.
   Future<void> _searchMoved() async {
     final cam = widget.camera;
-    if (cam.realm.isEmpty || widget.onRelocated == null) return;
+    if (cam.realm.isEmpty || widget.onRelocated == null || _s.cloud) return;
     final now = DateTime.now();
     if (_lastSearch != null && now.difference(_lastSearch!) < const Duration(minutes: 5)) return;
     _lastSearch = now;
@@ -246,7 +263,7 @@ class CameraFeedState extends State<CameraFeed> {
     final end = DateTime.now().add(timeout);
     while (mounted && DateTime.now().isBefore(end)) {
       final want = widget.camera.url(sub: sub && widget.camera.hasSubStream);
-      if (_url == want && _s.status == 'online') {
+      if (_key == want && _s.status == 'online') {
         // a new stream's first pictures can be blank: wait until it has played a moment
         final until = DateTime.now().add(const Duration(seconds: 5));
         while (mounted && !_playedLong && DateTime.now().isBefore(until)) {

@@ -63,6 +63,7 @@ G_EXPAND = ""
 G_EYE = ""
 G_CHEVRON_DOWN = ""
 G_CHECK = ""
+G_CLOUD = "\ue753"
 
 _icon_family = None
 

@@ -23,6 +23,9 @@ Windows app, written in Flutter.
 - **Add a camera** by IP, with Auto-detect (tries every known brand) and Test connection.
 - **Scan network**: ONVIF WS-Discovery, the XMEye broadcast and a port sweep of the Wi-Fi /24.
 - Finds a camera again by its RTSP identity when the router gives it a new IP address.
+- **Away from home** (optional): with a cloud relay set up (the cloud button on the camera wall,
+  see [relay/](../relay/)), a camera that can't be reached directly plays through the relay
+  over RTSPS, with PTZ over HTTPS. A cloud icon marks a camera reached that way.
 - English and Portuguese (Brazil); it follows the phone's language, and the menu can change it.
 
 Passwords are kept in the Android keystore (flutter_secure_storage). Streams close while the app

@@ -13,6 +13,7 @@ import '../align/aligner.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../net/onvif.dart';
+import '../net/relay.dart';
 import '../store.dart';
 import '../theme.dart';
 
@@ -25,7 +26,14 @@ class PtzController {
   Ptz? ptz;
   Future<void> _chain = Future.value();
 
-  Future<Ptz> connect() async => ptz = await connectPtz(cam.ip, cam.username, cam.password, ports: portsFor(cam.preset));
+  Future<Ptz> connect() async {
+    final rc = await viaRelay(cam); // away from home: through the cloud relay
+    final relay = Relay.instance;
+    if (rc != null && rc.onvif.isEmpty) throw OnvifError('no pan/tilt through the cloud relay');
+    return ptz = rc == null
+        ? await connectPtz(cam.ip, cam.username, cam.password, ports: portsFor(cam.preset))
+        : await connectPtzVia(relay.onvifBase(rc), cam.username, cam.password, relay.headers);
+  }
 
   Future<T> run<T>(Future<T> Function(Ptz p) job) {
     final c = Completer<T>();

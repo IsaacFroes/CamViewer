@@ -12,6 +12,7 @@ A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
 - **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
 - **Drag** cameras in the list to reorder them.
 - Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
+- **Away from home** (optional): with your own cloud relay ([relay/](relay/)), a camera that can't be reached directly plays through the relay, encrypted, and its PTZ works too. Set it up with **Cloud relay** at the bottom of the sidebar (the relay's address and key). A cloud mark on the camera's name card shows it.
 - If the router gives a camera a new IP address, the app finds it again by itself (it remembers each camera's MAC address and RTSP identity) and updates the saved address.
 - On a weak connection, switch the single-camera view from *HD* to *SD* (button under the picture). If the picture keeps lagging, the app jumps back to live and switches to *SD* by itself.
 - Each camera's name card shows its state by shape as well as colour: solid dot = live, half dot = connecting, ring = offline.
@@ -44,7 +45,8 @@ The first time it runs, Windows SmartScreen may warn about an unknown publisher.
 ## Android
 
 There is an Android version in [mobile/](mobile/): the same camera wall, PTZ remote with saved
-positions (lined up by their picture, in HD) and network scan. Download the APK (`CamViewer-android-arm64.apk`) from the
+positions (lined up by their picture, in HD), network scan and, away from home, video and PTZ
+through your own cloud relay ([relay/](relay/)). Download the APK (`CamViewer-android-arm64.apk`) from the
 [releases](https://github.com/IsaacFroes/CamViewer/releases) page, or see
 [mobile/README.md](mobile/README.md) to build it.
 
@@ -70,6 +72,7 @@ python build.py       # build dist\CamViewer\, the portable zip, the installer (
 | `app/onvif.py`, `app/ptz.py` | ONVIF pan/tilt/zoom client and the *Move camera* panel |
 | `app/align.py`, `app/ptzalign.py` | Picture matching (OpenCV) and the closed loop that lines a position up with its picture |
 | `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
+| `app/relay.py` | Cloud relay client: when to use it, its camera list, and the local TLS bridge for libVLC |
 | `app/presets.py` | Brand presets and their RTSP URL formats |
 | `app/config.py`, `app/secure.py` | Saved cameras and password encryption |
 | `app/theme.py` | The "photo wall" look: colours, fonts, stylesheet, icons, status marks |

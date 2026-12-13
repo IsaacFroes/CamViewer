@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, Q
                                QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
 
 from . import align, onvif
+from .relay import RELAY, via_relay
 from .ptzalign import TOL_X, TOL_Y, Aligner
 from .config import Camera
 from .i18n import tr
@@ -125,9 +126,16 @@ class PtzController:
                         break
             try:
                 if kind == "connect":
-                    first = {"xmeye": 8899, "tapo": 2020, "hikvision": 80, "dahua": 80}.get(self.cam.preset)
-                    ports = ((first,) if first else ()) + tuple(x for x in onvif.ONVIF_PORTS if x != first)
-                    self.ptz = onvif.connect(self.cam.ip, self.cam.username, self.cam.password, ports)
+                    rc = via_relay(self.cam)
+                    if rc and not rc.onvif:
+                        raise onvif.OnvifError("no pan/tilt through the cloud relay")
+                    if rc:
+                        self.ptz = onvif.connect_via(RELAY.onvif_base(rc), self.cam.username,
+                                                     self.cam.password, RELAY.headers)
+                    else:
+                        first = {"xmeye": 8899, "tapo": 2020, "hikvision": 80, "dahua": 80}.get(self.cam.preset)
+                        ports = ((first,) if first else ()) + tuple(x for x in onvif.ONVIF_PORTS if x != first)
+                        self.ptz = onvif.connect(self.cam.ip, self.cam.username, self.cam.password, ports)
                     self._emit("ready", (self.ptz.has_zoom, self.ptz.presets()))
                 elif self.ptz is None:
                     continue
