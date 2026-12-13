@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Writes the CamViewer relay's configuration from /etc/camviewer-relay/relay.json.
+
+Produces the MediaMTX config (video over RTSPS), the nginx site (camera list and ONVIF over
+HTTPS), the public camera list the app reads, a copy of the TLS certificate MediaMTX can
+read, and the home tunnel's authorized_keys (it may only open the cameras' ports here). Reloads nginx and restarts MediaMTX when something changed. Run it after editing
+relay.json; certbot runs it after renewing the certificate.
+
+relay.json (root-only, it holds the camera passwords and the relay key):
+{
+  "cert_dir": "/etc/letsencrypt/live/<name>",
+  "rtsps_port": 8322, "https_port": 8443,
+  "key": "<relay key: the app's Key>",
+  "tunnel_keys": ["ssh-ed25519 AAAA... home"],
+  "cameras": [
+    {"id": "cam1", "name": "Street", "realm": "4f2a9c3e81d07b65",
+     "rtsp_port": 18554, "onvif_port": 18899,
+     "user": "admin", "password": "...",
+     "main": "/user={user}&password={password}&channel=1&stream=0.sdp",
+     "sub": "/user={user}&password={password}&channel=1&stream=1.sdp"}
+  ]
+}
+rtsp_port / onvif_port are where the home tunnel delivers the camera's RTSP and ONVIF ports
+on this server (127.0.0.1 only).
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from urllib.parse import quote
+
+CONF = "/etc/camviewer-relay/relay.json"
+MTX_DIR = "/etc/mediamtx"
+MTX_CONF = f"{MTX_DIR}/mediamtx.yml"
+NGINX_SITE = "/etc/nginx/sites-available/camviewer-relay"
+NGINX_LINK = "/etc/nginx/sites-enabled/camviewer-relay"
+PUBLIC_LIST = "/var/lib/camviewer-relay/cameras.json"
+TUNNEL_KEYS = "/var/lib/camrelay/.ssh/authorized_keys"
+
+
+def write_if_changed(path, text, mode=0o640, owner=None):
+    old = None
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+    if old == text:
+        return False
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner:
+        shutil.chown(tmp, *owner)
+    os.replace(tmp, path)
+    return True
+
+
+def q(s):
+    """YAML double-quoted string."""
+    return json.dumps(s)
+
+
+def main():
+    with open(CONF, encoding="utf-8") as f:
+        c = json.load(f)
+    key = c["key"]
+    if not re.fullmatch(r"[A-Za-z0-9_.~-]{16,}", key):
+        sys.exit("relay.json: the key must be at least 16 letters, digits or -_.~")
+    rtsps, https = int(c.get("rtsps_port", 8322)), int(c.get("https_port", 8443))
+    cert_dir = c["cert_dir"]
+    cams = c["cameras"]
+    for cam in cams:
+        if not re.fullmatch(r"[a-z0-9_]+", cam["id"]):
+            sys.exit(f"relay.json: camera id {cam['id']!r}: use a-z, 0-9 and _")
+        if str(cam.get("password", "")).startswith(("dpapi:", "plain:")):
+            sys.exit(f"relay.json: camera {cam['id']!r}: give the password itself, not the "
+                     "Windows app's stored form (dpapi:/plain:)")
+
+    changed_mtx = changed_nginx = False
+
+    # TLS for MediaMTX: a copy it may read (the originals are root-only)
+    os.makedirs(f"{MTX_DIR}/tls", exist_ok=True)
+    for name, src in (("cert.pem", "fullchain.pem"), ("key.pem", "privkey.pem")):
+        with open(f"{cert_dir}/{src}", encoding="utf-8") as f:
+            changed_mtx |= write_if_changed(f"{MTX_DIR}/tls/{name}", f.read(), 0o640, ("root", "mediamtx"))
+
+    # MediaMTX: RTSPS only, one reader (the app, with the key), each camera pulled on demand
+    # The key ignores case: nginx's map compares without case, and people retype keys. The app
+    # sends it in lower case; the key as written stays accepted for older apps.
+    def sha(k): return "sha256:" + base64.b64encode(hashlib.sha256(k.encode()).digest()).decode()
+    pw_hashes = list(dict.fromkeys([sha(key.lower()), sha(key)]))
+    y = [
+        "# Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead.",
+        "logLevel: info",
+        "logDestinations: [stdout]",
+        "readTimeout: 10s",
+        "writeTimeout: 10s",
+        "api: false",
+        "metrics: false",
+        "pprof: false",
+        "playback: false",
+        "rtmp: false",
+        "hls: false",
+        "webrtc: false",
+        "srt: false",
+        "moq: false",
+        "rtsp: true",
+        "rtspTransports: [tcp]",
+        "rtspEncryption: strict",
+        f"rtspsAddress: :{rtsps}",
+        "rtspAddress: 127.0.0.1:8554",
+        f"rtspServerKey: {MTX_DIR}/tls/key.pem",
+        f"rtspServerCert: {MTX_DIR}/tls/cert.pem",
+        "rtspAuthMethods: [basic]",
+        "authMethod: internal",
+        "authInternalUsers:",
+    ]
+    for h in pw_hashes:
+        y += [
+            "- user: camviewer",
+            f"  pass: {q(h)}",
+            "  ips: []",
+            "  permissions:",
+            "  - action: read",
+        ]
+    y += [
+        "",
+        "paths:",
+    ]
+    public = []
+    for cam in cams:
+        user, pw = cam.get("user", ""), cam.get("password", "")
+        cred_ok = f"{quote(user, safe='')}:{quote(pw, safe='')}@" if user else ""
+        entry = {"name": cam.get("name", cam["id"]), "realm": cam.get("realm", ""), "main": cam["id"]}
+        for suffix, field in (("", "main"), ("_sub", "sub")):
+            path = cam.get(field, "")
+            if not path:
+                continue
+            # Like the app's buildUrl: a path that carries the login itself (XMEye) gets no
+            # user:password@ in front.
+            cred = "" if ("{user}" in path or "{password}" in path) else cred_ok
+            path = path.replace("{user}", quote(user, safe="")).replace("{password}", quote(pw, safe=""))
+            if not path.startswith("/"):
+                path = "/" + path
+            y += [
+                f"  {cam['id']}{suffix}:",
+                f"    source: {q(f'rtsp://{cred}127.0.0.1:{int(cam['rtsp_port'])}{path}')}",
+                "    rtspTransport: tcp",
+                "    sourceOnDemand: true",
+                "    sourceOnDemandStartTimeout: 15s",
+                "    sourceOnDemandCloseAfter: 20s",
+            ]
+            if suffix:
+                entry["sub"] = cam["id"] + suffix
+        if cam.get("onvif_port"):
+            entry["onvif"] = f"/camviewer/onvif/{cam['id']}"
+        public.append(entry)
+    changed_mtx |= write_if_changed(MTX_CONF, "\n".join(y) + "\n", 0o640, ("root", "mediamtx"))
+
+    # nginx: everything needs the key; ONVIF goes through to the camera as it is
+    locs = []
+    for cam in cams:
+        if cam.get("onvif_port"):
+            port = int(cam["onvif_port"])
+            locs += [
+                f"    location /camviewer/onvif/{cam['id']}/ {{",
+                f"        proxy_pass http://127.0.0.1:{port}/;",
+                "        proxy_http_version 1.1;",
+                f"        proxy_set_header Host 127.0.0.1:{port};",
+                "        proxy_set_header X-Relay-Key \"\";",
+                "        proxy_connect_timeout 5s;",
+                "        proxy_read_timeout 15s;",
+                "    }",
+            ]
+    site = "\n".join([
+        "# Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead.",
+        "map $http_x_relay_key $camviewer_relay_ok {",
+        "    default 0;",
+        f"    \"{key}\" 1;",
+        "}",
+        "",
+        "server {",
+        f"    listen {https} ssl;",
+        f"    listen [::]:{https} ssl;",
+        "    server_name _;",
+        f"    ssl_certificate {cert_dir}/fullchain.pem;",
+        f"    ssl_certificate_key {cert_dir}/privkey.pem;",
+        "    include /etc/letsencrypt/options-ssl-nginx.conf;",
+        "    access_log off;",
+        "    client_max_body_size 64k;",
+        "    if ($camviewer_relay_ok = 0) { return 403; }",
+        "",
+        "    location = /camviewer/cameras.json {",
+        "        default_type application/json;",
+        f"        alias {PUBLIC_LIST};",
+        "    }",
+        *locs,
+        "    location / { return 404; }",
+        "}",
+        "",
+    ])
+    changed_nginx |= write_if_changed(NGINX_SITE, site, 0o640)
+    if not os.path.islink(NGINX_LINK):
+        os.symlink(NGINX_SITE, NGINX_LINK)
+        changed_nginx = True
+    os.makedirs(os.path.dirname(PUBLIC_LIST), exist_ok=True)
+    changed_nginx |= write_if_changed(
+        PUBLIC_LIST, json.dumps({"rtsps_port": rtsps, "cameras": public}, indent=1) + "\n", 0o644)
+
+    # the home tunnel: forwarding to the cameras' ports on this server's loopback, nothing else
+    ports = sorted({int(cam[k]) for cam in cams for k in ("rtsp_port", "onvif_port") if cam.get(k)})
+    allow = ",".join(f'permitlisten="127.0.0.1:{p}"' for p in ports)
+    lines = ["# Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead."]
+    for k in c.get("tunnel_keys", []):
+        if not re.fullmatch(r"(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+( [^\n]*)?", k.strip()):
+            sys.exit(f"relay.json: not an SSH public key: {k[:40]}...")
+        if allow:
+            lines.append(f'restrict,port-forwarding,{allow},command="/usr/sbin/nologin" {k.strip()}')
+    write_if_changed(TUNNEL_KEYS, "\n".join(lines) + "\n", 0o600, ("camrelay", "camrelay"))
+
+    if changed_nginx:
+        subprocess.run(["nginx", "-t", "-q"], check=True)
+        subprocess.run(["systemctl", "reload", "nginx"], check=True)
+    if changed_mtx:
+        subprocess.run(["systemctl", "restart", "mediamtx"], check=True)
+    print(f"relay: {len(cams)} camera(s); nginx {'reloaded' if changed_nginx else 'unchanged'}, "
+          f"mediamtx {'restarted' if changed_mtx else 'unchanged'}")
+
+
+if __name__ == "__main__":
+    main()

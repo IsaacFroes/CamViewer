@@ -157,6 +157,14 @@ class _SinglePageState extends State<SinglePage> {
                 StatusMark(state.status, size: 12),
                 const SizedBox(width: 10),
                 Flexible(child: Text(c.name, overflow: TextOverflow.ellipsis)),
+                if (state.cloud)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: Tooltip(
+                      message: tr('Through the cloud relay'),
+                      child: const Icon(Icons.cloud_outlined, size: 20, color: dim),
+                    ),
+                  ),
               ]),
             ),
             actions: [

@@ -3,6 +3,7 @@ import ctypes
 import math
 import os
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -14,8 +15,10 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QPushButton, QS
 
 from .config import Camera, snapshots_dir
 from .i18n import tr
-from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_MUTE, G_VOLUME, INK,
-                    INK_SOFT, MAT, VIDEO_BG, card_font, draw_status_mark, glyph_icon, ui_font)
+from .relay import RELAY, RelayCamera, player_url, via_relay
+from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_CLOUD, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_MUTE,
+                    G_VOLUME, INK, INK_SOFT, MAT, VIDEO_BG, card_font, draw_status_mark, glyph_icon,
+                    ui_font)
 
 _instance = None
 
@@ -197,12 +200,13 @@ class NameCard(QWidget):
         super().__init__(parent)
         self.name = ""
         self.status = "unknown"
+        self.cloud = False      # reached through the cloud relay
         self.pt = 13.5
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
 
-    def set_content(self, name: str, status: str):
-        self.name, self.status = name, status
+    def set_content(self, name: str, status: str, cloud: bool = False):
+        self.name, self.status, self.cloud = name, status, cloud
         self.updateGeometry()
         self.update()
 
@@ -220,7 +224,7 @@ class NameCard(QWidget):
         f1, f2, word = self._parts()
         h = self.height() or 40
         w = h * 1.4 + QFontMetrics(f1).horizontalAdvance(self.name) + 14 + \
-            QFontMetrics(f2).horizontalAdvance(word) + 8
+            QFontMetrics(f2).horizontalAdvance(word) + 8 + (h * 0.6 if self.cloud else 0)
         return QSize(int(w), h)
 
     def minimumSizeHint(self):
@@ -240,7 +244,8 @@ class NameCard(QWidget):
         f1, f2, word = self._parts()
         x = r.left() + pad + mark + h * 0.3
         word_w = QFontMetrics(f2).horizontalAdvance(word)
-        name_w = max(10, int(r.right() - pad - word_w - 14 - x))
+        cloud_w = h * 0.6 if self.cloud else 0
+        name_w = max(10, int(r.right() - pad - word_w - 14 - cloud_w - x))
         p.setFont(f1)
         p.setPen(QColor(INK))
         name = QFontMetrics(f1).elidedText(self.name, Qt.ElideRight, name_w)
@@ -249,6 +254,10 @@ class NameCard(QWidget):
         p.setFont(f2)
         p.setPen(QColor(INK_SOFT))
         p.drawText(QRectF(x + nw + 14, r.top(), word_w + 2, h), Qt.AlignVCenter | Qt.AlignLeft, word)
+        if self.cloud:
+            side = h * 0.42
+            glyph_icon(G_CLOUD, INK_SOFT).paint(
+                p, QRectF(x + nw + 14 + word_w + h * 0.18, r.center().y() - side / 2, side, side).toRect())
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -274,6 +283,7 @@ class CameraTile(QWidget):
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)      # camera id, file path ("" on failure)
     lightToggled = Signal(str)            # camera id: the user switched sharp/light picture
+    _routed = Signal(int, object)         # start generation, RelayCamera or None (direct)
     fallingBehind = Signal(str)           # camera id: a sharp picture keeps lagging behind live
 
     def __init__(self, cam: Camera, parent=None):
@@ -282,7 +292,12 @@ class CameraTile(QWidget):
         self.cam = cam
         self.status = "unknown"
         self.want_play = False
-        self._url = None
+        self._key = None          # the camera's own URL for the stream asked for
+        self._url = None          # what is played: that URL, or the camera through the relay
+        self.cloud: RelayCamera | None = None
+        self._gen = 0
+        self._routing = False
+        self._routed_at = -1e9
         self._sub = True
         self._opened_at = 0.0
         self._retry_at = 0.0
@@ -359,6 +374,7 @@ class CameraTile(QWidget):
         self.player.video_set_key_input(False)
         self.player.audio_set_mute(True)
 
+        self._routed.connect(self._on_routed)
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self._tick)
@@ -407,6 +423,8 @@ class CameraTile(QWidget):
         self._balance_caption()
 
     def set_camera(self, cam: Camera):
+        if (cam.ip, cam.port) != (self.cam.ip, self.cam.port):
+            self._routed_at = -1e9
         self.cam = cam
         self._refresh_card()
         self._update_light_button()
@@ -425,27 +443,35 @@ class CameraTile(QWidget):
 
     def play(self, sub: bool):
         sub = sub and self.cam.has_sub_stream
-        url = self.cam.url(sub)
-        if self.want_play and url == self._url:
+        key = self.cam.url(sub)
+        if self.want_play and key == self._key:
             return
         self.want_play = True
-        self._url = url
+        self._key = key
         self._sub = sub
-        self._open()
+        self._start(fresh=False)
         self.timer.start()
 
     def stop(self):
         self.timer.stop()
+        self._gen += 1
+        self._routing = False
         if self.want_play:
             self.want_play = False
-            self._url = None
+            self._key = self._url = None
             self.player.stop()
         self._quality = ""
         self._set_status("unknown", "")
 
     def restart(self):
         if self.want_play:
-            self._open()
+            self._start()
+
+    def reroute(self):
+        """The relay settings changed: decide again how to reach the camera."""
+        self._routed_at = -1e9
+        if self.want_play:
+            self._start()
 
     def release(self):
         if self._grabber is not None:
@@ -477,7 +503,7 @@ class CameraTile(QWidget):
             else:
                 size = (1920, 1080)
         self.btn_snap.setEnabled(False)
-        self._grabber = FrameGrabber(self.cam.url(False), path, size, self)
+        self._grabber = FrameGrabber(self._stream_url(False), path, size, self)
         self._grabber.done.connect(self._snapshot_done)
 
     def _snapshot_done(self, path: str):
@@ -487,10 +513,53 @@ class CameraTile(QWidget):
 
     # ---------------------------------------------------------- internals
     def _refresh_card(self):
-        self.card.set_content(self.cam.name, self.status)
+        cloud = bool(self.cloud and self.want_play)
+        self.card.set_content(self.cam.name, self.status, cloud)
         self._balance_caption()
         tip = self.cam.ip + (f"  ·  {self._quality}" if self._quality else "")
+        if cloud:
+            tip += "  ·  " + tr("Through the cloud relay")
         self.card.setToolTip(tip)
+
+    def _stream_url(self, sub: bool) -> str:
+        return player_url(self.cloud, sub) if self.cloud else self.cam.url(sub)
+
+    def _start(self, fresh: bool = True):
+        """Open the stream directly, or through the cloud relay when the camera can't be reached
+        from here. Deciding takes a moment, so it runs in a thread; a recent decision is reused
+        (switching SD/HD), and every reconnect decides again (the network may have changed)."""
+        self._gen += 1
+        if not RELAY.configured:
+            self.cloud = None
+            self._url = self._key
+            self._open()
+            return
+        if not fresh and time.monotonic() - self._routed_at < 60:
+            self._url = self._stream_url(self._sub)
+            self._open()
+            return
+        gen, cam = self._gen, self.cam
+        self._routing = True
+        self._opened_at = time.monotonic()
+        self._set_status("connecting", tr("Connecting…"))
+
+        def work():
+            rc = via_relay(cam)
+            try:
+                self._routed.emit(gen, rc)
+            except RuntimeError:
+                pass   # tile closed meanwhile
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_routed(self, gen: int, rc):
+        if gen != self._gen or not self.want_play:
+            return
+        self._routing = False
+        self._routed_at = time.monotonic()
+        self.cloud = rc
+        self._url = self._stream_url(self._sub)
+        self._open()
 
     def _offline_message(self, retry: str = ""):
         detail = []
@@ -545,7 +614,7 @@ class CameraTile(QWidget):
         self._refresh_card()
 
     def _tick(self):
-        if not self.want_play:
+        if not self.want_play or self._routing:
             return
         st = self.player.get_state()
         now = time.monotonic()
@@ -588,7 +657,7 @@ class CameraTile(QWidget):
             if not self._no_video:
                 self._offline_message(retry)
             if now >= self._retry_at:
-                self._open()
+                self._start()
         else:  # opening / buffering
             if now - self._opened_at > OPEN_TIMEOUT:
                 self.player.stop()

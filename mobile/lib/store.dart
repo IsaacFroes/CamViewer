@@ -58,6 +58,12 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Other secrets (the cloud relay's key), kept in the Android keystore like the passwords.
+  Future<String?> secret(String name) => _secure.read(key: 'secret_$name');
+
+  Future<void> setSecret(String name, String? value) =>
+      value == null ? _secure.delete(key: 'secret_$name') : _secure.write(key: 'secret_$name', value: value);
+
   Camera? get(String id) {
     for (final c in cameras) {
       if (c.id == id) return c;

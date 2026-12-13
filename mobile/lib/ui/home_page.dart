@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../i18n.dart';
 import '../models.dart';
+import '../net/relay.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'actions.dart';
 import 'camera_feed.dart';
 import 'camera_form.dart';
+import 'relay_dialog.dart';
 import 'scan_page.dart';
 import 'single_page.dart';
 
@@ -98,6 +100,19 @@ class _HomePageState extends State<HomePage> {
                 if (cams.isNotEmpty) _LiveCount(cams: cams),
               ]),
               actions: [
+                IconButton(
+                  tooltip: tr('Cloud relay'),
+                  icon: Icon(Relay.instance.configured ? Icons.cloud_done_outlined : Icons.cloud_outlined),
+                  onPressed: () async {
+                    await showRelayDialog(context, store);
+                    if (!mounted) return;
+                    setState(() {});
+                    // the way to each camera may have changed
+                    for (final k in _keys.values) {
+                      k.currentState?.reconnect();
+                    }
+                  },
+                ),
                 IconButton(
                   tooltip: tr('Scan network'),
                   icon: const Icon(Icons.wifi_find),
@@ -195,7 +210,8 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: 8),
         ListenableBuilder(
           listenable: state,
-          builder: (context, _) => NameCard(name: c.name, status: state.status, word: _word(state.status)),
+          builder: (context, _) =>
+              NameCard(name: c.name, status: state.status, word: _word(state.status), cloud: state.cloud),
         ),
       ]),
     );

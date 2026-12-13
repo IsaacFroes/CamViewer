@@ -53,10 +53,13 @@ class SavedPosition {
 }
 
 class Ptz {
-  Ptz(this.ip, this.port, this.user, this.password) : deviceUrl = 'http://$ip:$port/onvif/device_service';
+  /// [base]: where the camera's ONVIF service is, e.g. http://192.168.1.10:8899, or the cloud
+  /// relay's address for the camera (then [headers] carries the relay's key).
+  Ptz(this.base, this.user, this.password, {this.headers = const {}})
+      : deviceUrl = '$base/onvif/device_service';
 
-  final String ip, user, password;
-  final int port;
+  final String base, user, password;
+  final Map<String, String> headers;
   final String deviceUrl;
   String ptzUrl = '', mediaUrl = '', profile = '';
   Duration offset = Duration.zero; // camera clock minus ours (the digest uses camera time)
@@ -96,6 +99,7 @@ class Ptz {
     try {
       final req = await _http.postUrl(Uri.parse(url)).timeout(timeout);
       req.headers.set('Content-Type', 'application/soap+xml; charset=utf-8');
+      headers.forEach(req.headers.set);
       req.contentLength = data.length;
       req.add(data);
       final resp = await req.close().timeout(timeout);
@@ -141,8 +145,9 @@ class Ptz {
   }
 
   // cameras often advertise their default address (e.g. 192.168.1.10); use the one we reached
-  String _fixHost(String url) =>
-      url.replaceFirstMapped(RegExp(r'^(https?://)[^/:]+(:\d+)?'), (m) => '${m.group(1)}$ip:$port');
+  /// The camera reports its services at its own address (often a wrong or LAN-only one): keep
+  /// the path and use the address we reached it at.
+  String _fixHost(String url) => url.replaceFirst(RegExp(r'^https?://[^/]+'), base);
 
   String get _tok => '<tptz:ProfileToken>$profile</tptz:ProfileToken>';
 
@@ -200,7 +205,7 @@ Future<Ptz> connectPtz(String ip, String user, String password, {List<int>? port
   for (final port in list) {
     try {
       // Only the most likely port gets retries, so an unreachable camera fails in seconds.
-      final p = Ptz(ip, port, user, password)..tries = port == list.first ? 3 : 1;
+      final p = Ptz('http://$ip:$port', user, password)..tries = port == list.first ? 3 : 1;
       await p.connect();
       return p..tries = 3;
     } on OnvifError catch (e) {
@@ -213,4 +218,11 @@ Future<Ptz> connectPtz(String ip, String user, String password, {List<int>? port
     }
   }
   throw noPtz ?? last;
+}
+
+/// The camera's PTZ through the cloud relay ([base] = the relay's address for this camera).
+Future<Ptz> connectPtzVia(String base, String user, String password, Map<String, String> headers) async {
+  final p = Ptz(base, user, password, headers: headers);
+  await p.connect();
+  return p;
 }

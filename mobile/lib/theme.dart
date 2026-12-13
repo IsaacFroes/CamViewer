@@ -140,9 +140,11 @@ class _MarkPainter extends CustomPainter {
 
 /// Cream name card under each picture, like a label under a framed photo.
 class NameCard extends StatelessWidget {
-  const NameCard({super.key, required this.name, required this.status, required this.word, this.size = 16});
+  const NameCard(
+      {super.key, required this.name, required this.status, required this.word, this.size = 16, this.cloud = false});
   final String name, status, word;
   final double size;
+  final bool cloud; // reached through the cloud relay
 
   @override
   Widget build(BuildContext context) => Container(
@@ -159,6 +161,10 @@ class NameCard extends StatelessWidget {
                 style: TextStyle(fontFamily: cardFont, fontWeight: FontWeight.w700, fontSize: size, color: ink)),
           ),
           SizedBox(width: size * 0.6),
+          if (cloud) ...[
+            Icon(Icons.cloud_outlined, size: size * 0.95, color: inkSoft),
+            SizedBox(width: size * 0.3),
+          ],
           Text(word, style: TextStyle(fontFamily: uiFont, fontSize: size * 0.72, color: inkSoft)),
         ]),
       );

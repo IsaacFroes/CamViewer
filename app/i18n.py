@@ -234,4 +234,24 @@ PT = {
     "Identifying cameras…": "Identificando câmeras…",
     # ---- start-up
     "The video engine could not be loaded.": "Não foi possível carregar o mecanismo de vídeo.",
+    # ---- cloud relay
+    "Cloud relay": "Relay na nuvem",
+    "Cloud relay: {address}": "Relay na nuvem: {address}",
+    "Watch your cameras away from home through your own server":
+        "Veja suas câmeras fora de casa pelo seu próprio servidor",
+    "Watch your cameras away from home through your own server. The app uses it only when a camera can't be reached directly.":
+        "Veja suas câmeras fora de casa pelo seu próprio servidor. O app só usa o relay quando não alcança a câmera diretamente.",
+    "Relay address": "Endereço do relay",
+    "Key": "Chave",
+    "Show key": "Mostrar chave",
+    "Test": "Testar",
+    "Save": "Salvar",
+    "Turn off": "Desligar",
+    "Enter the relay's address and key.": "Informe o endereço e a chave do relay.",
+    "Checking the relay…": "Verificando o relay…",
+    "The relay answers, but has no cameras yet.": "O relay responde, mas ainda não tem câmeras.",
+    "The relay answers. Cameras on it: {names}": "O relay responde. Câmeras nele: {names}",
+    "The relay refused the key.": "O relay recusou a chave.",
+    "Couldn't reach the relay: {reason}": "Não foi possível acessar o relay: {reason}",
+    "Through the cloud relay": "Pelo relay na nuvem",
 }

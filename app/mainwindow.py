@@ -15,12 +15,13 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QButt
 from . import APP_NAME, APP_VERSION
 from . import align, discovery
 from .config import Camera, Store, snapshots_dir
-from .dialogs import CameraDialog, ScanDialog
+from .dialogs import CameraDialog, RelayDialog, ScanDialog
 from .i18n import LANGUAGES, language, tr
 from .overlay import AlignOverlay
 from .ptz import PtzPanel
+from .relay import RELAY, RelayError
 from .rtsp import tcp_open
-from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_COPY, G_DELETE, G_EDIT,
+from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_CLOUD, G_COPY, G_DELETE, G_EDIT,
                     G_EXIT_FULLSCREEN, G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_NEXT, G_PREV,
                     G_REFRESH, G_SEARCH, G_MUTE, G_VOLUME, INK, INK_SOFT, MAT, MAT_HOVER, TEXT, app_pixmap,
                     card_font, draw_frame_icon, draw_status_mark, glyph_icon, ui_font)
@@ -104,7 +105,10 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.store = Store()
+        RELAY.load(self.store.settings)
         self.tile_status: dict[str, str] = {}
+        self._route: dict[str, bool] = {}        # camera id -> last seen playing through the relay
+        self._cloud_reach: set[str] = set()      # cameras not here, but on the relay
         self.reach_status: dict[str, str] = {}
         self._learning: set[str] = set()
         self._searching: dict[str, float] = {}   # camera id -> when the last search started
@@ -275,6 +279,12 @@ class MainWindow(QMainWindow):
         snaps.setToolTip(tr("Open the snapshots folder"))
         snaps.setCursor(Qt.PointingHandCursor)
         snaps.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(snapshots_dir())))
+        self.btn_relay = QPushButton("  " + tr("Cloud relay"))
+        self.btn_relay.setObjectName("Flat")
+        self.btn_relay.setIconSize(QSize(18, 18))
+        self.btn_relay.setCursor(Qt.PointingHandCursor)
+        self.btn_relay.clicked.connect(self.relay_settings)
+        self._update_relay_button()
         lang = QPushButton("  " + LANGUAGES[language()].split(" (")[0])
         lang.setObjectName("Flat")
         lang.setIcon(glyph_icon(G_GLOBE, DIM))
@@ -290,6 +300,7 @@ class MainWindow(QMainWindow):
         foot.addStretch(1)
         foot.addWidget(ver)
         v.addWidget(snaps, 0, Qt.AlignLeft)
+        v.addWidget(self.btn_relay, 0, Qt.AlignLeft)
         v.addLayout(foot)
         self.sidebar = side
         return side
@@ -589,6 +600,7 @@ class MainWindow(QMainWindow):
             if status in ("online", "offline"):
                 self.reach_status[cam_id] = status
             if status == "online":
+                self._route_seen(cam_id)
                 self._learn_identity(cam_id)
             elif status == "offline":
                 self._search_camera(cam_id)
@@ -600,16 +612,28 @@ class MainWindow(QMainWindow):
             return
         sig = self._reach
 
+        cams = {c.id: c for c in self.store.cameras}
+
         def work():
             res = {cid: ("online" if tcp_open(ip, port, 1.5) else "offline") for cid, ip, port in targets}
+            cloud = set()
+            if RELAY.configured and "offline" in res.values():
+                try:   # not here: is it served by the cloud relay?
+                    listed = RELAY.cameras()
+                    cloud = {cid for cid, st in res.items()
+                             if st == "offline" and cid in cams and RELAY.match(cams[cid], listed)}
+                except RelayError:
+                    pass
+            res.update({cid: "online" for cid in cloud})
             try:
-                sig.results.emit(res)
+                sig.results.emit((res, cloud))
             except RuntimeError:
                 pass
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _on_reach(self, res: dict):
+    def _on_reach(self, result):
+        res, self._cloud_reach = result
         for cid, st in res.items():
             tile = self.wall.tile(cid)
             if not (tile and tile.want_play):
@@ -622,7 +646,8 @@ class MainWindow(QMainWindow):
     # another IP after a restart. Learn who each camera is while it works, find it again when not.
     def _learn_identity(self, cid: str):
         cam = self.store.get(cid)
-        if not cam or (cam.realm and cam.mac) or cid in self._learning:
+        tile = self.wall.tile(cid)
+        if not cam or (cam.realm and cam.mac) or cid in self._learning or (tile and tile.cloud):
             return
         self._learning.add(cid)
         sig, ip, port = self._reach, cam.ip, cam.port
@@ -645,8 +670,11 @@ class MainWindow(QMainWindow):
 
     def _search_camera(self, cid: str):
         cam = self.store.get(cid)
+        tile = self.wall.tile(cid)
         if not cam or not (cam.realm or cam.mac):
             return
+        if cid in self._cloud_reach or (tile and tile.cloud):
+            return   # away from home: the relay serves it, there is nothing to find on this network
         now = time.monotonic()
         if now - self._searching.get(cid, -1e9) < 60:
             return
@@ -677,6 +705,48 @@ class MainWindow(QMainWindow):
             self.ptz_panel.cam_id = None
             self._update_ptz()
         self.statusBar().showMessage(tr("Found {name} at its new address {ip}.", name=cam.name, ip=ip), 10000)
+
+    # ---- cloud relay
+    def _update_relay_button(self):
+        on = RELAY.configured
+        self.btn_relay.setIcon(glyph_icon(G_CLOUD, AMBER if on else DIM))
+        self.btn_relay.setToolTip(tr("Cloud relay: {address}", address=RELAY.address) if on else
+                                  tr("Watch your cameras away from home through your own server"))
+
+    def relay_settings(self):
+        dlg = RelayDialog(self.store.settings, self)
+        if not (dlg.exec() and dlg.changed):
+            return
+        self.store.save()
+        self._update_relay_button()
+        self._cloud_reach = set()
+        self._route.clear()
+        self._reset_ptz()
+        for cam in self.store.cameras:
+            tile = self.wall.tile(cam.id)
+            if tile:
+                tile.reroute()
+        self._check_reachability()
+
+    def _route_seen(self, cid: str):
+        """A camera went live: if it now comes another way (home / relay), its PTZ connection
+        was made the old way, so make it again."""
+        tile = self.wall.tile(cid)
+        if not tile:
+            return
+        cloud = bool(tile.cloud)
+        if self._route.get(cid, cloud) != cloud:
+            self._reset_ptz(cid)
+        self._route[cid] = cloud
+
+    def _reset_ptz(self, cid: str | None = None):
+        for key in [cid] if cid else list(self.ptz_cache):
+            ctrl = self.ptz_cache.pop(key, None)
+            if ctrl:
+                ctrl.close()
+        if cid is None or self.ptz_panel.cam_id == cid:
+            self.ptz_panel.cam_id = None
+            self._update_ptz()
 
     # ================================================================== actions
     def add_camera(self):

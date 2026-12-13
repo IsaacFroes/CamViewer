@@ -51,9 +51,14 @@ def _find(xml: str, tag: str) -> list[str]:
 class PTZ:
     """PTZ control for one camera. Create with connect(); all calls are blocking (use a thread)."""
 
-    def __init__(self, ip: str, port: int, user: str, password: str):
+    def __init__(self, ip: str, port: int, user: str, password: str,
+                 base: str = "", headers: dict | None = None):
+        """base: where the camera's services are (default http://ip:port); the cloud relay
+        serves them under an https:// prefix and wants its key in headers."""
         self.ip, self.port, self.user, self.password = ip, port, user, password
-        self.device_url = f"http://{ip}:{port}/onvif/device_service"
+        self.base = base.rstrip("/") or f"http://{ip}:{port}"
+        self.headers = dict(headers or {})
+        self.device_url = f"{self.base}/onvif/device_service"
         self.ptz_url = ""
         self.media_url = ""
         self.profile = ""
@@ -83,7 +88,7 @@ class PTZ:
                                  nonce=base64.b64encode(nonce).decode(), created=created)
         data = _ENV.format(header=header, body=body).encode()
         req = urllib.request.Request(url, data=data, headers={
-            "Content-Type": "application/soap+xml; charset=utf-8"})
+            "Content-Type": "application/soap+xml; charset=utf-8", **self.headers})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
@@ -127,7 +132,7 @@ class PTZ:
 
     def _fix_host(self, url: str) -> str:
         # cameras often advertise their default address (e.g. 192.168.1.10); use the one we reached
-        return re.sub(r"^(https?://)[^/:]+(:\d+)?", rf"\g<1>{self.ip}:{self.port}", url)
+        return re.sub(r"^https?://[^/]+", lambda _m: self.base, url)
 
     # ------------------------------------------------------------ commands
     def move(self, pan: float, tilt: float, zoom: float = 0.0):
@@ -173,6 +178,11 @@ class PTZ:
         self._call(self.ptz_url, f"<tptz:RemovePreset><tptz:ProfileToken>{self.profile}"
                                  f"</tptz:ProfileToken><tptz:PresetToken>{_xml_escape(token)}"
                                  "</tptz:PresetToken></tptz:RemovePreset>")
+
+
+def connect_via(base: str, user: str, password: str, headers: dict) -> PTZ:
+    """PTZ through a proxy that serves the camera's ONVIF services under base (the cloud relay)."""
+    return PTZ("", 0, user, password, base=base, headers=headers).connect()
 
 
 def connect(ip: str, user: str, password: str, ports=None) -> PTZ:
