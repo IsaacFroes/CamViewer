@@ -1,8 +1,12 @@
 # CamViewer
 
-A simple viewer for IP cameras (RTSP / ONVIF / XMEye) on Windows.
+A simple viewer for IP cameras (RTSP / ONVIF / XMEye) for **Windows** and **Android**.
 
-## Using it
+Download both from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest):
+`CamViewer-<version>-setup.exe` for Windows, `CamViewer-<version>-android-arm64.apk` for Android
+(`-arm32` for older phones). Both apps share one version number.
+
+## Using it on Windows
 
 - **Scan network**: finds cameras automatically (ONVIF, XMEye and a port scan of your local network). Click **Add** next to one and enter its password.
 - **Add camera**: enter the IP address, username and password. If you don't know the brand, click **Auto-detect**. **Test connection** checks the login before you save.
@@ -34,21 +38,22 @@ The grid uses each camera's low-quality *sub stream* to save bandwidth. The sing
 - Camera list: `%APPDATA%\CamViewer\cameras.json`. Passwords are encrypted with Windows DPAPI, so they only work for the same Windows user on the same PC.
 - Snapshots: `Pictures\CamViewer`
 
-## Installing on another computer
+## Installing on Windows
 
-Easiest: run `dist\CamViewer-1.4.0-setup.exe` on the other PC. It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
+Easiest: download `CamViewer-<version>-setup.exe` from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest) and run it (a build puts it in `dist\`). It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
 
-Without installing: copy `dist\CamViewer-1.4.0-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-1.4.0.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+Without installing, from a build: copy `dist\CamViewer-<version>-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-<version>.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
 
 The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
 
 ## Android
 
-There is an Android version in [mobile/](mobile/): the same camera wall, PTZ remote with saved
+The Android app, in [mobile/](mobile/), has the same camera wall, PTZ remote with saved
 positions (lined up by their picture, in HD), network scan and, away from home, video and PTZ
-through your own cloud relay ([relay/](relay/)). Download the APK (`CamViewer-android-arm64.apk`) from the
-[releases](https://github.com/IsaacFroes/CamViewer/releases) page, or see
-[mobile/README.md](mobile/README.md) to build it.
+through your own cloud relay ([relay/](relay/)). Install `CamViewer-<version>-android-arm64.apk`
+from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest) (Android 7 or
+newer; it updates over the previous version and keeps your cameras). To build it, see
+[mobile/README.md](mobile/README.md).
 
 ## Building from source
 
