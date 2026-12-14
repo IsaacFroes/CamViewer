@@ -1,0 +1,12 @@
+{
+ "rtsps_port": 8322,
+ "cameras": [
+  {
+   "name": "Street",
+   "realm": "4f2a9c3e81d07b65",
+   "main": "cam1",
+   "sub": "cam1_sub",
+   "onvif": "/camviewer/onvif/cam1"
+  }
+ ]
+}
