@@ -1,4 +1,4 @@
 # Scripts that run on Linux / OpenWrt keep Unix line endings on any checkout
 *.sh text eol=lf
-relay/droplet/* text eol=lf
+relay/droplet/** text eol=lf
 relay/home/openwrt/* text eol=lf

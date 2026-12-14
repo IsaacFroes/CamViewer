@@ -13,7 +13,7 @@ relay.json (root-only, it holds the camera passwords and the relay key):
   "key": "<relay key: the app's Key>",
   "tunnel_keys": ["ssh-ed25519 AAAA... home"],
   "cameras": [
-    {"id": "cam1", "name": "camera_930e", "realm": "b5fe88836f70d6af",
+    {"id": "cam1", "name": "Street", "realm": "4f2a9c3e81d07b65",
      "rtsp_port": 18554, "onvif_port": 18899,
      "user": "admin", "password": "...",
      "main": "/user={user}&password={password}&channel=1&stream=0.sdp",

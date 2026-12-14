@@ -1,0 +1,43 @@
+# Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead.
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 10s
+writeTimeout: 10s
+api: false
+metrics: false
+pprof: false
+playback: false
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+rtsp: true
+rtspTransports: [tcp]
+rtspEncryption: strict
+rtspsAddress: :8322
+rtspAddress: 127.0.0.1:8554
+rtspServerKey: /etc/mediamtx/tls/key.pem
+rtspServerCert: /etc/mediamtx/tls/cert.pem
+rtspAuthMethods: [basic]
+authMethod: internal
+authInternalUsers:
+- user: camviewer
+  pass: "sha256:eXQnWaeLqHu0M+xYCSyxqVLZ/xVf54q9q2x+8hRxKuI="
+  ips: []
+  permissions:
+  - action: read
+
+paths:
+  cam1:
+    source: "rtsp://127.0.0.1:18554/user=admin&password=camera-password&channel=1&stream=0.sdp"
+    rtspTransport: tcp
+    sourceOnDemand: true
+    sourceOnDemandStartTimeout: 15s
+    sourceOnDemandCloseAfter: 20s
+  cam1_sub:
+    source: "rtsp://127.0.0.1:18554/user=admin&password=camera-password&channel=1&stream=1.sdp"
+    rtspTransport: tcp
+    sourceOnDemand: true
+    sourceOnDemandStartTimeout: 15s
+    sourceOnDemandCloseAfter: 20s

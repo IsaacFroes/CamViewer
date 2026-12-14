@@ -55,6 +55,28 @@ from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/lates
 newer; it updates over the previous version and keeps your cameras). To build it, see
 [mobile/README.md](mobile/README.md).
 
+## Cloud relay (away from home)
+
+Optional. To watch and move the cameras on mobile data or another Wi-Fi without opening the
+home router, CamViewer can go through a relay on a server of your own. Everything is in
+[relay/](relay/), and each release also carries it as `CamViewer-<version>-relay.zip`:
+
+- **Server** (`relay/droplet/`): a Linux server with nginx and a Let's Encrypt certificate.
+  `install.sh` installs [MediaMTX](https://github.com/bluenviron/mediamtx) (video over RTSPS)
+  and prints the relay key. `camviewer-relay-config` writes the server configuration from one
+  file, `relay.json`. `relay/droplet/example/` shows that file and everything written from it,
+  with made-up values.
+- **Home tunnel** (`relay/home/`): a device that stays at home opens an SSH tunnel to the
+  server. Best an always-on OpenWrt router or access point (`openwrt/camviewer-tunnel`), or a PC
+  that never leaves the house (`camviewer-tunnel.ps1`). The tunnel's key can only lend the
+  cameras' ports to the server.
+- **Apps**: in each device, set the server's address and the key once (Windows: **Cloud relay**
+  in the sidebar; Android: the cloud button). The app uses the relay only when it can't reach a
+  camera directly, so at home nothing changes.
+
+The video is encrypted between the app and the server, and the server connects to a camera only
+while someone is watching it. Setup, security and bandwidth: [relay/README.md](relay/README.md).
+
 ## Building from source
 
 Needs Python 3.12 and 64-bit VLC installed on the build PC. VLC's engine is copied into the app.

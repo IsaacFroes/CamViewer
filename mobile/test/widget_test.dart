@@ -14,7 +14,7 @@ void main() {
   });
 
   test('camera JSON round trip keeps everything but the password', () {
-    final c = Camera(name: 'Gate', ip: '10.0.0.2', password: 'secret', flipPan: true, realm: 'b5fe88836f70d6af');
+    final c = Camera(name: 'Gate', ip: '10.0.0.2', password: 'secret', flipPan: true, realm: '4f2a9c3e81d07b65');
     final j = c.toJson();
     expect(j.containsKey('password'), isFalse);
     final back = Camera.fromJson(j, password: 'secret');
@@ -22,8 +22,8 @@ void main() {
   });
 
   test('duplicate cameras are merged by a unique realm', () {
-    final a = FoundDevice('192.168.1.166', ports: {554}, sources: {'ports'})..realm = 'b5fe88836f70d6af';
-    final b = FoundDevice('192.168.1.10', ports: {554, 34567}, sources: {'xmeye'})..realm = 'b5fe88836f70d6af';
+    final a = FoundDevice('192.168.1.166', ports: {554}, sources: {'ports'})..realm = '4f2a9c3e81d07b65';
+    final b = FoundDevice('192.168.1.10', ports: {554, 34567}, sources: {'xmeye'})..realm = '4f2a9c3e81d07b65';
     final out = mergeDuplicates([a, b], preferIps: {'192.168.1.166'});
     expect(out.length, 1);
     expect(out.first.ip, '192.168.1.166');

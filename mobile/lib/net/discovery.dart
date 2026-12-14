@@ -253,7 +253,7 @@ Future<Map<String, Set<int>>> portSweep(List<String> hosts, List<int> ports, Can
   return result;
 }
 
-/// A realm like "b5fe88836f70d6af" identifies one device; "RTSP Server" doesn't.
+/// A realm like "4f2a9c3e81d07b65" identifies one device; "RTSP Server" doesn't.
 bool looksUnique(String realm) => realm.length >= 8 && RegExp(r'\d').allMatches(realm).length >= 3;
 
 /// Fold devices that are the same camera on several IP addresses into one entry.

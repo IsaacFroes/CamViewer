@@ -14,9 +14,9 @@ void main() {
       ..rtspsPort = 8322;
     const list = [
       RelayCamera(name: 'Gate', realm: 'aaaa', main: 'cam2', onvif: '/camviewer/onvif/cam2'),
-      RelayCamera(name: 'Street', realm: 'b5fe88836f70d6af', main: 'cam1', sub: 'cam1_sub', onvif: '/camviewer/onvif/cam1'),
+      RelayCamera(name: 'Street', realm: '4f2a9c3e81d07b65', main: 'cam1', sub: 'cam1_sub', onvif: '/camviewer/onvif/cam1'),
     ];
-    final cam = Camera(name: 'renamed on the phone', ip: '192.168.1.10', realm: 'b5fe88836f70d6af');
+    final cam = Camera(name: 'renamed on the phone', ip: '192.168.1.10', realm: '4f2a9c3e81d07b65');
     final rc = relay.match(cam, list)!;
     expect(rc.main, 'cam1');
     expect(relay.match(Camera(name: 'Gate', ip: '1.2.3.4'), list)!.main, 'cam2');

@@ -299,7 +299,7 @@ def port_sweep(hosts: list[str], ports: list[int], cancel: threading.Event,
 
 
 def _looks_unique(realm: str) -> bool:
-    """A realm like "b5fe88836f70d6af" identifies one device; "RTSP Server" doesn't."""
+    """A realm like "4f2a9c3e81d07b65" identifies one device; "RTSP Server" doesn't."""
     return len(realm) >= 8 and sum(ch.isdigit() for ch in realm) >= 3
 
 
