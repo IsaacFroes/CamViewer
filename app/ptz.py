@@ -7,10 +7,11 @@ import time
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QSizePolicy
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                               QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
 
 from . import align, onvif
+from .posbackup import BadBackup, Backup
 from .relay import RELAY, via_relay
 from .ptzalign import TOL_X, TOL_Y, Aligner
 from .config import Camera
@@ -24,7 +25,7 @@ G_ZOOM_OUT = ""
 
 SPEEDS = {"slow": 0.25, "normal": 0.5, "fast": 1.0}
 THUMB = QSize(80, 45)
-USER_KINDS = {"move", "stop", "goto", "save", "update", "remove"}
+USER_KINDS = {"move", "stop", "goto", "save", "update", "remove", "restore"}
 
 
 class _Bridge(QObject):
@@ -42,6 +43,7 @@ class PtzController:
         self.cam = cam
         self.bridge = bridge
         self.ptz: onvif.PTZ | None = None
+        self.missing: list = []   # positions in the backup that the camera lost (Backup.missing)
         self.info = None          # None = checking, "unsupported", or (has_zoom, presets)
         self.q: queue.Queue = queue.Queue()
         self.alive = True
@@ -75,6 +77,10 @@ class PtzController:
         ref = align.load_ref(self.cam.id, token)
         if ref is None or before is None:
             return
+        self._emit("aligned", (name, *self._line_up(name, ref, before)))
+
+    def _line_up(self, name: str, ref, before=None) -> tuple[str, int]:
+        """Align with ref. before: the picture from just before a preset move, if there was one."""
         self.aligning = True
         self._emit("aligning", name)
 
@@ -89,13 +95,53 @@ class PtzController:
             progress("arrive", None, 0, None)
             # let the preset move finish and show up in the (possibly late) video first,
             # unless the camera was already looking at the position
-            if align.difference(before, ref) > 0.02 and a.wait_moved(before, 0.05) is None:
-                result, pulses = "aborted", 0
-            else:
-                result, pulses = a.run(ref)
+            if before is not None and align.difference(before, ref) > 0.02 and a.wait_moved(before, 0.05) is None:
+                return "aborted", 0
+            return a.run(ref)
         finally:
             self.aligning = False
-        self._emit("aligned", (name, result, pulses))
+
+    def _presets(self) -> list:
+        """The camera's positions, with the backup brought up to date. A backup problem (disk
+        full, no permission) must not take the controls away."""
+        presets = self.ptz.presets()
+        try:
+            b = Backup(self.cam.id)
+            b.sync(presets)
+            self._emit("missing", b.missing())
+        except Exception as e:  # noqa: BLE001
+            self._emit("backup-error", str(e))
+        return presets
+
+    def _restore(self, entry_id: str):
+        """Save a lost position again: the user pointed the camera near it, the picture does the rest."""
+        b = Backup(self.cam.id)
+        entry = b.get(entry_id)
+        ref = align.read_image(b.picture(entry)) if entry and b.picture(entry) else None
+        if ref is None:
+            return
+        name = entry["name"]
+        result, pulses = self._line_up(name, ref)
+        if result == "aligned" and self._interrupted():
+            result = "aborted"
+        if result == "aligned":
+            self.ptz.set_preset(name)
+            self._emit("presets", self._presets())
+        self._emit("restored", (name, result, pulses))
+
+    def _backup_file(self, kind: str, path: str):
+        try:
+            b = Backup(self.cam.id)
+            n = b.export(path) if kind == "export" else b.import_(path)
+        except BadBackup:
+            self._emit("backup-bad", None)
+            return
+        except OSError as e:
+            self._emit("backup-error", str(e))
+            return
+        if kind == "import":
+            self._emit("presets", self._presets())
+        self._emit(kind + "ed", n)
 
     def close(self):
         self.alive = False
@@ -136,7 +182,7 @@ class PtzController:
                         first = {"xmeye": 8899, "tapo": 2020, "hikvision": 80, "dahua": 80}.get(self.cam.preset)
                         ports = ((first,) if first else ()) + tuple(x for x in onvif.ONVIF_PORTS if x != first)
                         self.ptz = onvif.connect(self.cam.ip, self.cam.username, self.cam.password, ports)
-                    self._emit("ready", (self.ptz.has_zoom, self.ptz.presets()))
+                    self._emit("ready", (self.ptz.has_zoom, self._presets()))
                 elif self.ptz is None:
                     continue
                 elif kind == "move":
@@ -147,19 +193,27 @@ class PtzController:
                     self._goto(*arg)
                 elif kind == "save":
                     token = self.ptz.set_preset(arg)
-                    self._emit("presets", self.ptz.presets())
+                    self._emit("presets", self._presets())
                     self._store_reference(token)
-                    self._emit("presets", self.ptz.presets())
+                    self._emit("presets", self._presets())
                 elif kind == "update":   # same token: the camera stores where it points now
                     token, name = arg
                     self.ptz.set_preset(name, token)
                     self._store_reference(token)
-                    self._emit("presets", self.ptz.presets())
+                    self._emit("presets", self._presets())
                     self._emit("updated", name)
                 elif kind == "remove":
                     self.ptz.remove_preset(arg)
                     align.remove_ref(self.cam.id, arg)
-                    self._emit("presets", self.ptz.presets())
+                    Backup(self.cam.id).forget_token(arg)
+                    self._emit("presets", self._presets())
+                elif kind == "restore":
+                    self._restore(arg)
+                elif kind == "forget":
+                    Backup(self.cam.id).forget(arg)
+                    self._emit("presets", self._presets())
+                elif kind in ("export", "import"):
+                    self._backup_file(kind, arg)
             except Exception as e:  # noqa: BLE001 - never let the worker die silently
                 # no ONVIF / no motor / login refused: the panel simply isn't offered
                 self._emit("unsupported" if kind == "connect" else "error", str(e))
@@ -281,8 +335,19 @@ class PtzPanel(QFrame):
 
         pl = QLabel(tr("Saved positions"))
         pl.setObjectName("Section")
+        self.btn_backup = QPushButton(tr("Backup"))
+        self.btn_backup.setObjectName("Flat")
+        self.btn_backup.setCursor(Qt.PointingHandCursor)
+        self.btn_backup.setFocusPolicy(Qt.NoFocus)
+        self.btn_backup.setToolTip(tr("Keep the names and pictures of the saved positions in a file, "
+                                      "or bring them from one."))
+        self.btn_backup.clicked.connect(self._backup_menu)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.addWidget(pl, 1)
+        head.addWidget(self.btn_backup)
         v.addSpacing(4)
-        v.addWidget(pl)
+        v.addLayout(head)
         self.presets = QListWidget()
         self.presets.setObjectName("Presets")
         # the hand cursor only over a position, not the empty space below them
@@ -293,7 +358,7 @@ class PtzPanel(QFrame):
         self.presets.setWordWrap(True)
         self.presets.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.presets.setTextElideMode(Qt.ElideRight)
-        self.presets.itemClicked.connect(lambda it: self._send("goto", (it.data(Qt.UserRole), it.text())))
+        self.presets.itemClicked.connect(self._preset_clicked)
         self.presets.customContextMenuRequested.connect(self._preset_menu)
         v.addWidget(self.presets, 1)
         self.no_presets = QLabel(tr("None yet. Point the camera, then save the position."))
@@ -411,15 +476,61 @@ class PtzPanel(QFrame):
             self._send("stop")
 
     def _save_preset(self):
-        n = self.presets.count() + 1
+        n = len(self.ctrl.info[1]) + 1 if self.ctrl and isinstance(self.ctrl.info, tuple) else 1
         name, ok = QInputDialog.getText(self, tr("Save this position"), tr("Name for this position:"),
                                         text=tr("Position {n}", n=n))
         if ok and name.strip():
             self._send("save", name.strip()[:30])
 
+    def _preset_clicked(self, it):
+        if it.data(Qt.UserRole + 1):
+            self._missing_menu(it)
+        else:
+            self._send("goto", (it.data(Qt.UserRole), it.text()))
+
+    def _missing_menu(self, it):
+        """For a position only the backup still has."""
+        entry_id, has_picture = it.data(Qt.UserRole + 1)
+        m = QMenu(self)
+        if has_picture:
+            m.addAction(glyph_icon(G_REFRESH, INK), tr("Camera is pointing near it: line up and save"),
+                        lambda: self._send("restore", entry_id))
+            m.addSeparator()
+        m.addAction(glyph_icon(G_DELETE, "#B3362B"), tr("Forget this position"),
+                    lambda: self._send("forget", entry_id))
+        m.exec(self.presets.viewport().mapToGlobal(self.presets.visualItemRect(it).bottomLeft()))
+
+    def _backup_menu(self):
+        m = QMenu(self)
+        a = m.addAction(tr("Export positions to a file…"), self._export)
+        a.setEnabled(self.presets.count() > 0)
+        m.addAction(tr("Import positions from a file…"), self._import)
+        m.exec(self.btn_backup.mapToGlobal(self.btn_backup.rect().bottomLeft()))
+
+    def _export(self):
+        ctrl, cam = self.ctrl, self.cam      # the dialog may outlive the camera on screen
+        if not ctrl or not cam:
+            return
+        safe = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in cam.name).strip()
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("Export positions to a file…"),
+            os.path.join(os.path.expanduser("~"), f"CamViewer - {safe}.zip"), "ZIP (*.zip)")
+        if path:
+            ctrl.send("export", path)
+
+    def _import(self):
+        ctrl = self.ctrl
+        path, _ = QFileDialog.getOpenFileName(self, tr("Import positions from a file…"),
+                                              os.path.expanduser("~"), "ZIP (*.zip)")
+        if path and ctrl:
+            ctrl.send("import", path)
+
     def _preset_menu(self, pos):
         it = self.presets.itemAt(pos)
         if not it:
+            return
+        if it.data(Qt.UserRole + 1):
+            self._missing_menu(it)
             return
         m = QMenu(self)
         m.addAction(glyph_icon(G_REFRESH, INK), tr("Update to where the camera points now"),
@@ -429,7 +540,7 @@ class PtzPanel(QFrame):
                     lambda: self._send("remove", it.data(Qt.UserRole)))
         m.exec(self.presets.viewport().mapToGlobal(pos))
 
-    def _thumb(self, token: str) -> QIcon:
+    def _thumb(self, path: str) -> QIcon:
         """The position's reference picture with rounded corners (a placeholder if none yet)."""
         pm = QPixmap(THUMB * 2)
         pm.setDevicePixelRatio(2)
@@ -441,7 +552,6 @@ class PtzPanel(QFrame):
         clip = QPainterPath()
         clip.addRoundedRect(rect, 3, 3)
         p.setClipPath(clip)
-        path = align.ref_path(self.cam_id, token) if self.cam_id else ""
         src = QPixmap(path) if path and os.path.exists(path) else QPixmap()
         if not src.isNull():
             src = src.scaled(THUMB * 2, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
@@ -457,7 +567,7 @@ class PtzPanel(QFrame):
     def _fill_presets(self, presets):
         self.presets.clear()
         for token, name in presets:
-            it = QListWidgetItem(self._thumb(token), name)
+            it = QListWidgetItem(self._thumb(align.ref_path(self.cam_id, token) if self.cam_id else ""), name)
             it.setData(Qt.UserRole, token)
             it.setSizeHint(QSize(0, THUMB.height() + 12))
             it.setToolTip(tr("Click to move the camera there. Right-click to update or delete.")
@@ -465,15 +575,31 @@ class PtzPanel(QFrame):
                           tr("No picture yet: point the camera exactly, then right-click > Update, "
                              "so the app can correct the position by itself."))
             self.presets.addItem(it)
-        self.no_presets.setVisible(not presets)
-        self.presets.setVisible(bool(presets))
+        missing = self.ctrl.missing if self.ctrl else []
+        for entry_id, name, picture in missing:
+            it = QListWidgetItem(self._thumb(picture), name + "\n" + tr("(lost)"))
+            it.setData(Qt.UserRole + 1, (entry_id, bool(picture)))
+            it.setForeground(QColor("#8A4510"))      # dark amber: readable on the light card
+            it.setSizeHint(QSize(0, THUMB.height() + 12))
+            it.setToolTip(tr("The camera lost this position. Point the camera near what the picture shows, "
+                             "then click here to line it up and save it again.") if picture else
+                          tr("The camera lost this position and there is no picture of it. Point the camera "
+                             "there and save it again with the same name."))
+            self.presets.addItem(it)
+        idle = (tr("The camera lost {n} saved position(s). Point it near one, then click it in the list "
+                   "to save it again.", n=len(missing)) if missing else
+                tr("Hold an arrow to move the camera."))
+        if self.state.text() == self._idle_text:     # don't cut a message short
+            self.state.setText(idle)
+        self._idle_text = idle
+        self.no_presets.setVisible(not presets and not missing)
+        self.presets.setVisible(bool(presets or missing))
 
     def _apply_ready(self, has_zoom, presets):
-        self._idle_text = tr("Hold an arrow to move the camera.")
-        self._say(self._idle_text, hold=True)
         self._set_enabled(True)
         self.zoom_row.setVisible(has_zoom)
         self._fill_presets(presets)
+        self._say(self._idle_text, hold=True)
         self.availabilityChanged.emit(True)
 
     def _on_result(self, ctrl, kind, payload):
@@ -481,6 +607,8 @@ class PtzPanel(QFrame):
             ctrl.info = payload
         elif kind == "presets" and isinstance(ctrl.info, tuple):
             ctrl.info = (ctrl.info[0], payload)
+        elif kind == "missing":         # always followed by "ready" or "presets"
+            ctrl.missing = payload
         elif kind == "unsupported":
             ctrl.info = "unsupported"
         if ctrl is not self.ctrl or self.cam_id is None:
@@ -495,11 +623,17 @@ class PtzPanel(QFrame):
             self._say(tr("Lining up “{name}” with its picture…", name=payload), hold=True)
         elif kind == "progress":
             self.alignProgress.emit(self.cam_id, payload)
-        elif kind == "aligned":
+        elif kind in ("aligned", "restored"):
             name, result, pulses = payload
             self.alignProgress.emit(self.cam_id, {"done": result, "name": name, "pulses": pulses})
             if result == "aborted":
                 self._say(self._idle_text, hold=True)
+                return
+            if kind == "restored" and result != "no-picture" and result != "frozen":
+                self._say(tr("“{name}”: lined up and saved in the camera again.", name=name)
+                          if result == "aligned" else
+                          tr("“{name}”: not saved, the view doesn't match its picture. Point the camera "
+                             "closer and try again.", name=name))
                 return
             self._say({
                 "aligned": tr("“{name}”: lined up with its picture.", name=name) if pulses else
@@ -513,5 +647,13 @@ class PtzPanel(QFrame):
             }.get(result, ""))
         elif kind == "updated":
             self._say(tr("“{name}” now points here.", name=payload))
+        elif kind == "exported":
+            self._say(tr("{n} position(s) saved to the file.", n=payload))
+        elif kind == "imported":
+            self._say(tr("{n} position(s) brought from the file.", n=payload))
+        elif kind == "backup-bad":
+            self._say(tr("This file isn't a CamViewer positions backup."))
+        elif kind == "backup-error":
+            self._say(tr("Couldn't write or read the positions backup: {reason}", reason=payload))
         elif kind == "error":
             self._say(tr("The camera didn't respond: {reason}", reason=payload))
