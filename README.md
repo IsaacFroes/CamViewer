@@ -13,6 +13,7 @@ Download both from the [latest release](https://github.com/IsaacFroes/CamViewer/
 - **Grid**: choose *Auto*, *1*, *2×2*, *3×3* or *4×4* at the top right. Use the arrows (or PgUp/PgDn) when there are more cameras than fit on a page. Empty slots have an *Add camera* button.
 - **One camera**: double-click a camera (in the grid or the list), or use the expand button on its title bar. Esc goes back to the grid.
 - **Move the camera (PTZ)**: open one camera on its own. If it can pan/tilt/zoom, a *Move camera* panel appears beside it: hold an arrow (or the keyboard arrows, + and -) to move, pick a speed, and save positions to return to with one click (right-click a saved position to update it to where the camera points now, or delete it). Each saved position keeps a picture (shown in the list). Cheap PTZ motors slip over time, so after going to a position the app compares the live view with that picture (fixed lines and corners: roofs, walls, kerbs) and nudges the camera until they line up. Works with any camera that supports ONVIF PTZ.
+- **Backup of saved positions** (Windows): positions live inside the camera, and some cameras lose them. The app keeps a copy of each name and picture on the PC. If the camera loses one, the panel says so and still lists it: point the camera near what the picture shows, click the position, and the app lines it up and saves it in the camera again. *Backup* in the panel exports the names and pictures to a file, or imports them on another PC.
 - **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
 - **Drag** cameras in the list to reorder them.
 - Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
@@ -98,6 +99,7 @@ python build.py       # build dist\CamViewer\, the portable zip, the installer (
 | `app/discovery.py` | Network scan: ONVIF WS-Discovery, XMEye broadcast, port sweep |
 | `app/onvif.py`, `app/ptz.py` | ONVIF pan/tilt/zoom client and the *Move camera* panel |
 | `app/align.py`, `app/ptzalign.py` | Picture matching (OpenCV) and the closed loop that lines a position up with its picture |
+| `app/posbackup.py` | Copy of each camera's saved positions (names and pictures), export and import |
 | `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
 | `app/relay.py` | Cloud relay client: when to use it, its camera list, and the local TLS bridge for libVLC |
 | `app/presets.py` | Brand presets and their RTSP URL formats |

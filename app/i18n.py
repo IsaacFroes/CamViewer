@@ -254,4 +254,37 @@ PT = {
     "The relay refused the key.": "O relay recusou a chave.",
     "Couldn't reach the relay: {reason}": "Não foi possível acessar o relay: {reason}",
     "Through the cloud relay": "Pelo relay na nuvem",
+    # ---- backup of saved positions
+    "Backup":
+        "Backup",
+    "Keep the names and pictures of the saved positions in a file, or bring them from one.":
+        "Guarde os nomes e as fotos das posições salvas em um arquivo, ou traga de um.",
+    "Camera is pointing near it: line up and save":
+        "A câmera já está perto: acertar e salvar",
+    "Forget this position":
+        "Esquecer esta posição",
+    "Export positions to a file…":
+        "Exportar posições para um arquivo…",
+    "Import positions from a file…":
+        "Importar posições de um arquivo…",
+    "(lost)":
+        "(perdida)",
+    "The camera lost this position. Point the camera near what the picture shows, then click here to line it up and save it again.":
+        "A câmera perdeu esta posição. Aponte a câmera para perto do que a foto mostra e clique aqui para acertar e salvar de novo.",
+    "The camera lost this position and there is no picture of it. Point the camera there and save it again with the same name.":
+        "A câmera perdeu esta posição e não há foto dela. Aponte a câmera para lá e salve de novo com o mesmo nome.",
+    "The camera lost {n} saved position(s). Point it near one, then click it in the list to save it again.":
+        "A câmera perdeu {n} posição(ões). Aponte para perto de uma e clique nela na lista para salvar de novo.",
+    "“{name}”: lined up and saved in the camera again.":
+        "“{name}”: acertada pela foto e salva de novo na câmera.",
+    "“{name}”: not saved, the view doesn't match its picture. Point the camera closer and try again.":
+        "“{name}”: não foi salva, a imagem não bate com a foto. Aponte a câmera mais perto e tente de novo.",
+    "{n} position(s) saved to the file.":
+        "{n} posição(ões) salva(s) no arquivo.",
+    "{n} position(s) brought from the file.":
+        "{n} posição(ões) trazida(s) do arquivo.",
+    "This file isn't a CamViewer positions backup.":
+        "Este arquivo não é um backup de posições do CamViewer.",
+    "Couldn't write or read the positions backup: {reason}":
+        "Não foi possível gravar ou ler o backup das posições: {reason}",
 }
