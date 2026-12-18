@@ -1,94 +1,188 @@
+<p align="center">
+  <img src="docs/images/hero.jpg" alt="CamViewer on a laptop showing four home cameras in a grid, and on a phone controlling one of them" width="100%">
+</p>
+
 # CamViewer
 
-A simple viewer for IP cameras (RTSP / ONVIF / XMEye) for **Windows** and **Android**.
+**All your home security cameras in one simple window, on Windows and Android.**
 
-Download both from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest):
-`CamViewer-<version>-setup.exe` for Windows, `CamViewer-<version>-android-arm64.apk` for Android
-(`-arm32` for older phones). Both apps share one version number.
+- **Different brands, side by side.** Works with most Wi-Fi and network cameras, so you don't need one app per brand.
+- **Finds your cameras for you.** Press *Scan network* and pick from the list.
+- **Moves the cameras that can move.** Turn, zoom, and go back to a saved view with one click.
+- **Private and free.** No account and no ads. The app talks only to your cameras, and to your own server if you set one up. It's open source.
 
-## Using it on Windows
+### [⬇ Download the latest version](https://github.com/IsaacFroes/CamViewer/releases/latest)
 
-- **Scan network**: finds cameras automatically (ONVIF, XMEye and a port scan of your local network). Click **Add** next to one and enter its password.
-- **Add camera**: enter the IP address, username and password. If you don't know the brand, click **Auto-detect**. **Test connection** checks the login before you save.
-- **Grid**: choose *Auto*, *1*, *2×2*, *3×3* or *4×4* at the top right. Use the arrows (or PgUp/PgDn) when there are more cameras than fit on a page. Empty slots have an *Add camera* button.
-- **One camera**: double-click a camera (in the grid or the list), or use the expand button on its title bar. Esc goes back to the grid.
-- **Move the camera (PTZ)**: open one camera on its own. If it can pan/tilt/zoom, a *Move camera* panel appears beside it: hold an arrow (or the keyboard arrows, + and -) to move, pick a speed, and save positions to return to with one click (right-click a saved position to update it to where the camera points now, or delete it). Each saved position keeps a picture (shown in the list). Cheap PTZ motors slip over time, so after going to a position the app compares the live view with that picture (fixed lines and corners: roofs, walls, kerbs) and nudges the camera until they line up. Works with any camera that supports ONVIF PTZ.
-- **Backup of saved positions** (Windows): positions live inside the camera, and some cameras lose them. The app keeps a copy of each name and picture on the PC. If the camera loses one, the panel says so and still lists it: point the camera near what the picture shows, click the position, and the app lines it up and saves it in the camera again. *Backup* in the panel exports the names and pictures to a file, or imports them on another PC.
-- **Right-click** a camera to take a snapshot, reconnect, edit it, open its web page, copy its stream URL, or remove it.
-- **Drag** cameras in the list to reorder them.
-- Cameras reconnect automatically if they drop. A camera with no signal keeps its place on the wall and shows when it was last seen.
-- **Away from home** (optional): with your own cloud relay ([relay/](relay/)), a camera that can't be reached directly plays through the relay, encrypted, and its PTZ works too. Set it up with **Cloud relay** at the bottom of the sidebar (the relay's address and key). A cloud mark on the camera's name card shows it.
-- If the router gives a camera a new IP address, the app finds it again by itself (it remembers each camera's MAC address and RTSP identity) and updates the saved address.
-- On a weak connection, switch the single-camera view from *HD* to *SD* (button under the picture). If the picture keeps lagging, the app jumps back to live and switches to *SD* by itself.
-- Each camera's name card shows its state by shape as well as colour: solid dot = live, half dot = connecting, ring = offline.
-- **Language**: English or Português (Brasil). Click the globe at the bottom of the sidebar. The first time it runs, it follows the Windows language.
-- If one camera answers on two IP addresses, the scan lists it once and notes the other address.
+| Your device | File to download |
+|---|---|
+| Windows 10 or 11 (64-bit) | `CamViewer-<version>-setup.exe` |
+| Android 7 or newer | `CamViewer-<version>-android-arm64.apk` (older phones: `-arm32.apk`) |
 
-The grid uses each camera's low-quality *sub stream* to save bandwidth. The single-camera view switches to the full-quality *main stream*.
+## Get started in 3 steps
+
+**You need:** cameras already connected to your home network, a PC or phone on that same network, and each camera's username and password.
+
+### 1. Install the app
+
+**Windows:** run the downloaded `setup.exe`. Windows may say *"Windows protected your PC"*, because the app isn't code-signed. Click **More info**, then **Run anyway**. You don't need an administrator password.
+
+**Android:** open the downloaded `.apk` on your phone. If Android asks, allow your browser or file manager to install apps.
+
+### 2. Find your cameras
+
+Click **Scan network** and wait for the list to fill, then click **Add** next to a camera. On Android, tap the Wi-Fi icon with a magnifying glass.
+
+<img src="docs/images/scan.png" alt="The scan window listing four cameras found on the network, with an Add button next to each" width="720">
+
+Enter the camera's password, click **Test connection**, and then **Add camera**. If you aren't sure of the brand, click **Auto-detect**.
+
+<img src="docs/images/add-camera.png" alt="The Add a camera window filled in, with the message Connected, H.264 video stream found" width="460">
+
+> [!TIP]
+> Use the **camera's own** username and password, not your account on the maker's website. The username is often `admin`.
+
+### 3. Watch
+
+Your cameras appear in a grid. **Double-click** one to see it large, and press **Esc** to go back. On a phone, tap a camera to open it.
+
+Something not working? See [If something goes wrong](#if-something-goes-wrong).
+
+## Move a camera
+
+If a camera can turn or zoom, a **Move camera** panel appears when you open it. Hold an arrow to move, and let go to stop.
+
+<img src="docs/images/single.jpg" alt="One camera shown large, with the Move camera panel beside it: arrows, zoom, speed and saved positions" width="100%">
+
+**Save the views you use most.** Point the camera, click **Save this position** and give it a name. Click it in the list to go back there. Right-click a position (hold it on Android) to update or delete it.
+
+**The app corrects the aim.** The motors in cheaper cameras slip over time and stop in slightly the wrong place. CamViewer compares the live view with the picture it took when you saved the position, then nudges the camera until the two match.
+
+<img src="docs/images/line-up.jpg" alt="The app lining up a saved position: an outline and an arrow over the video show how far off the camera is" width="100%">
+
+<details>
+<summary><b>If a camera forgets its saved positions</b> (Windows)</summary>
+<br>
+
+<img src="docs/images/lost-positions.png" alt="The Move camera panel listing three positions marked as lost, each still with its picture" width="230" align="right">
+
+Positions are stored inside the camera, and some cameras lose them. The Windows app keeps its own copy of each name and picture, and marks the missing ones as **(lost)**. To restore one:
+
+1. Point the camera roughly at what the picture shows.
+2. Click the lost position in the list.
+3. Choose **Camera is pointing near it: line up and save**.
+
+The **Backup** button saves the names and pictures to a file, or loads them on another PC. The file has no passwords in it, but it does contain pictures of your home.
+
+<br clear="right">
+</details>
+
+## On your phone
+
+The Android app has the same camera grid, network scan, movement controls and saved positions.
+
+<img src="docs/images/android.jpg" alt="Three phones: the camera grid, the movement controls, and the saved positions with their pictures" width="100%">
+
+## Everyday tasks on Windows
+
+| I want to… | Do this |
+|---|---|
+| See more or fewer cameras at once | Pick **Auto**, **1**, **2×2**, **3×3** or **4×4** at the top right |
+| Take a picture | Click the camera icon under the video. Pictures go to `Pictures\CamViewer` |
+| Hear the sound | Open one camera and click the speaker icon |
+| Fill the whole screen | Press **F11** |
+| Change the order | Drag the cameras in the list on the left |
+| Rename, edit or remove a camera | Right-click it |
+| Change the language | Click the globe at the bottom left (English or Português) |
+
+The mark beside each name shows the camera's state: a **solid dot** is live, a **half dot** is connecting, and a **ring** is offline.
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
 
 | Shortcut | Action |
 |---|---|
 | Ctrl+N | Add camera |
 | Ctrl+F | Scan network |
-| Ctrl+S | Snapshot of the selected camera |
+| Ctrl+S | Take a picture of the selected camera |
 | Ctrl+0 … Ctrl+4 | Layout: Auto, 1, 2×2, 3×3, 4×4 |
+| PgUp / PgDn | Previous / next page of cameras |
+| Arrow keys, + and - | Move and zoom the open camera |
 | F11 / Esc | Full screen / back |
 | Delete | Remove the selected camera |
 
-**Files**
-- Camera list: `%APPDATA%\CamViewer\cameras.json`. Passwords are encrypted with Windows DPAPI, so they only work for the same Windows user on the same PC.
-- Snapshots: `Pictures\CamViewer`
+</details>
 
-## Installing on Windows
+## Away from home
 
-Easiest: download `CamViewer-<version>-setup.exe` from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest) and run it (a build puts it in `dist\`). It installs for the current user (no administrator password), adds a Start menu shortcut and can be removed from Settings > Apps. Saved cameras are kept on uninstall.
+At home, the app connects straight to your cameras. To watch them from somewhere else, you can set up a **relay**: a small server of your own that passes the video along, encrypted. You don't have to open any ports on your home router.
 
-Without installing, from a build: copy `dist\CamViewer-<version>-win64-portable.zip` to the other PC, unzip it anywhere, and run `CamViewer.exe`. Or copy just `dist\CamViewer-<version>.exe`: one file, no unzipping (it starts a few seconds slower, because it unpacks itself each time). Nothing else needs to be installed. Windows 10 or 11, 64-bit.
+```mermaid
+flowchart LR
+    subgraph home [Your home]
+        cam[Cameras] --- box[Router or PC<br>that stays on]
+    end
+    box -- secure tunnel --> relay[Your server]
+    relay -- encrypted video --> app[CamViewer<br>anywhere]
+```
 
-The first time it runs, Windows SmartScreen may warn about an unknown publisher. The app isn't code-signed. Click *More info → Run anyway*.
+This part is optional and needs some technical knowledge: you rent a Linux server and leave a device on at home. The [relay guide](relay/README.md) covers setup, security and bandwidth. Once it's running, enter the server's address and key under **Cloud relay** in each app (the cloud icon on Android). The app uses the relay only when it can't reach a camera directly.
 
-## Android
+## Which cameras work?
 
-The Android app, in [mobile/](mobile/), has the same camera wall, PTZ remote with saved
-positions (lined up by their picture, in HD), network scan and, away from home, video and PTZ
-through your own cloud relay ([relay/](relay/)). Install `CamViewer-<version>-android-arm64.apk`
-from the [latest release](https://github.com/IsaacFroes/CamViewer/releases/latest) (Android 7 or
-newer; it updates over the previous version and keeps your cameras). To build it, see
-[mobile/README.md](mobile/README.md).
+Most cameras that support **RTSP** or **ONVIF**, two common standards usually listed on the box or in the manual. These brands are built in:
 
-## Cloud relay (away from home)
+XMEye / iCSee · Hikvision / HiLook / Annke · Dahua / Amcrest / Lorex / Imou · Reolink · TP-Link Tapo / VIGI · Uniview · Axis
 
-Optional. To watch and move the cameras on mobile data or another Wi-Fi without opening the
-home router, CamViewer can go through a relay on a server of your own. Everything is in
-[relay/](relay/), and each release also carries it as `CamViewer-<version>-relay.zip`:
+For other brands, try **Auto-detect**, or enter the stream address under **Advanced**. Moving a camera requires ONVIF. Battery cameras, and cameras that work only through the maker's cloud, usually don't offer either standard.
 
-- **Server** (`relay/droplet/`): a Linux server with nginx and a Let's Encrypt certificate.
-  `install.sh` installs [MediaMTX](https://github.com/bluenviron/mediamtx) (video over RTSPS)
-  and prints the relay key. `camviewer-relay-config` writes the server configuration from one
-  file, `relay.json`. `relay/droplet/example/` shows that file and everything written from it,
-  with made-up values.
-- **Home tunnel** (`relay/home/`): a device that stays at home opens an SSH tunnel to the
-  server. Best an always-on OpenWrt router or access point (`openwrt/camviewer-tunnel`), or a PC
-  that never leaves the house (`camviewer-tunnel.ps1`). The tunnel's key can only lend the
-  cameras' ports to the server.
-- **Apps**: in each device, set the server's address and the key once (Windows: **Cloud relay**
-  in the sidebar; Android: the cloud button). The app uses the relay only when it can't reach a
-  camera directly, so at home nothing changes.
+## If something goes wrong
 
-The video is encrypted between the app and the server, and the server connects to a camera only
-while someone is watching it. Setup, security and bandwidth: [relay/README.md](relay/README.md).
+| Problem | What to try |
+|---|---|
+| The scan doesn't find a camera | Check that it's on, and on the same network as your PC or phone (not a guest Wi-Fi). You can also add it by its IP address, which the maker's app or your router shows. |
+| "The camera rejected the username or password" | Use the camera's own login. Some brands make you turn on RTSP or ONVIF, or create a separate camera account, in the maker's app first. |
+| Connected, but no video | Close other apps watching the camera, since many allow only a few viewers. If that doesn't help, set its video format to **H.264**. |
+| The picture lags or freezes | Open the camera and click **HD** under the video to switch to **SD**, which is lighter. The Windows app also does this by itself if the picture keeps falling behind. |
+| A camera shows as offline | The app keeps trying to reconnect by itself. If your router gave the camera a new address, the app looks for it and updates it. |
+| The arrows move the camera the wrong way | Turn on **Swap left and right**. |
 
-## Building from source
+Still stuck? [Open an issue](https://github.com/IsaacFroes/CamViewer/issues) with the camera's brand and model. Please don't include passwords.
 
-Needs Python 3.12 and 64-bit VLC installed on the build PC. VLC's engine is copied into the app.
+## Your data
+
+- **Passwords** are encrypted on your device: by Windows, for your user on that PC only, or in the Android keystore.
+- **Windows** keeps the camera list in `%APPDATA%\CamViewer`. Uninstalling the app leaves it there.
+- **Updates** install over the old version and keep your cameras.
+
+## For developers
+
+<details>
+<summary><b>Build the Windows app</b></summary>
+<br>
+
+You need Python 3.12 and 64-bit VLC installed. VLC's engine is copied into the app.
 
 ```
 pip install -r requirements.txt
 python main.py        # run from source
-python build.py       # build dist\CamViewer\, the portable zip, the installer (needs Inno Setup 6) and the single-file exe (--no-onefile skips it)
+python build.py       # build everything into dist\
 ```
 
-## Code layout
+`build.py` makes the app folder, a portable zip, the installer (needs Inno Setup 6) and a single-file exe (`--no-onefile` skips that one). The portable versions run without installing. The single-file exe starts a few seconds slower because it unpacks itself each time.
+
+</details>
+
+<details>
+<summary><b>Build the Android app</b></summary>
+<br>
+
+It's a Flutter app in [mobile/](mobile/). See [mobile/README.md](mobile/README.md).
+
+</details>
+
+<details>
+<summary><b>Code layout</b></summary>
+<br>
 
 | File | What it does |
 |---|---|
@@ -102,15 +196,20 @@ python build.py       # build dist\CamViewer\, the portable zip, the installer (
 | `app/posbackup.py` | Copy of each camera's saved positions (names and pictures), export and import |
 | `app/rtsp.py` | Small RTSP client used to test URLs (Basic/Digest auth) |
 | `app/relay.py` | Cloud relay client: when to use it, its camera list, and the local TLS bridge for libVLC |
-| `app/presets.py` | Brand presets and their RTSP URL formats |
+| `app/presets.py` | Brand presets and their RTSP URL formats. To support a new brand, add a line to `PRESETS` |
 | `app/config.py`, `app/secure.py` | Saved cameras and password encryption |
 | `app/theme.py` | The "photo wall" look: colours, fonts, stylesheet, icons, status marks |
-| `app/fonts/` | Bundled fonts (Libre Franklin, Courier Prime; SIL Open Font License) |
+| `app/fonts/` | Bundled fonts (Libre Franklin, Courier Prime) |
 | `app/i18n.py` | Translations (English, Portuguese). Add a language by adding a dictionary |
+| `mobile/` | The Android app |
+| `relay/` | The optional relay: server, home tunnel and example configs. Each release also has it as `CamViewer-<version>-relay.zip` |
 
-To support a new brand, add a line to `PRESETS` in `app/presets.py`.
+The grid plays each camera's low-quality *sub stream* to save bandwidth. The single-camera view switches to the full-quality *main stream*.
+
+</details>
 
 ## License
 
-CamViewer is free software under the [GNU General Public License v3.0](LICENSE).
-The built app bundles [VLC](https://www.videolan.org/)'s libVLC (LGPL/GPL) and [Qt for Python](https://doc.qt.io/qtforpython/) (LGPL-3.0); the fonts are under the SIL Open Font License (see `app/fonts/`).
+CamViewer is free software under the [GNU General Public License v3.0](LICENSE). The built app bundles [VLC](https://www.videolan.org/)'s libVLC (LGPL/GPL) and [Qt for Python](https://doc.qt.io/qtforpython/) (LGPL-3.0). The fonts are under the SIL Open Font License (see `app/fonts/`).
+
+<sub>The house and camera views in the pictures are 3D renders, not a real home. The app screens come from the app itself.</sub>
