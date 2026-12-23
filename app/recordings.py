@@ -239,7 +239,7 @@ class CamWorker(QObject):
         the one under way."""
         with self._q.mutex:
             for _, _, job in self._q.queue:
-                if kind is None or job.kind == kind:
+                if job is not None and (kind is None or job.kind == kind):   # None: stop()'s marker
                     job.cancelled.set()
         cur = self._current
         if running and cur and (kind is None or cur.kind == kind):
@@ -2006,13 +2006,20 @@ class RecordingsWindow(QDialog):
     def _list_scrolled(self, _value: int):
         self._want_thumbs()
         self._maybe_more()
-        if self.current is None:
-            self._sync_line_day()
+        self._sync_line_day()
 
     def _sync_line_day(self):
-        """With nothing playing, the day line shows the day at the top of the list."""
+        """The day line follows the list: the day of the event playing while its card is in
+        view, otherwise the day at the top of the list."""
         if self.filter_day is not None or not self.rows:
             return
+        view = self.list.viewport().rect()
+        if self.current is not None and self.current.key in self.rows:
+            card = self.list.visualItemRect(self.list.item(self.rows[self.current.key]))
+            if card.intersects(view):
+                if self.current.begin.date() != self.line_day:
+                    self._show_line_day(self.current.begin.date())
+                return
         row = self.list.indexAt(self.list.viewport().rect().topLeft() + QPoint(4, 4)).row()
         row = max(row, 0)
         for r in range(row, self.list.count()):
