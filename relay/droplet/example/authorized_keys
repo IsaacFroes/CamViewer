@@ -1,2 +1,2 @@
 # Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead.
-restrict,port-forwarding,permitlisten="127.0.0.1:18554",permitlisten="127.0.0.1:18899",command="/usr/sbin/nologin" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample0 camviewer-tunnel@router
+restrict,port-forwarding,permitlisten="127.0.0.1:18554",permitlisten="127.0.0.1:18567",permitlisten="127.0.0.1:18899",command="/usr/sbin/nologin" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample0 camviewer-tunnel@router

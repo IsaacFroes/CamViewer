@@ -12,6 +12,7 @@ import 'actions.dart';
 import 'camera_feed.dart';
 import 'camera_form.dart';
 import 'relay_dialog.dart';
+import 'rec/recordings_page.dart';
 import 'scan_page.dart';
 import 'single_page.dart';
 
@@ -71,6 +72,8 @@ class _HomePageState extends State<HomePage> {
             item(Icons.open_in_full, tr('View this camera'), () => _open(c)),
             item(Icons.photo_camera_outlined, tr('Take snapshot'), () => takeSnapshot(context, c, feed)),
             item(Icons.refresh, tr('Reconnect'), () => feed?.reconnect()),
+            if (c.preset == 'xmeye')
+              item(Icons.history, tr('Recordings…'), () => _push<void>(RecordingsPage(store: store, camera: c))),
             item(Icons.edit_outlined, tr('Edit…'), () async {
               setState(() => _covered = true);
               await editCamera(context, store, c);

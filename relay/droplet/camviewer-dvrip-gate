@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""The CamViewer relay's door to the cameras' recordings (XMEye "DVR-IP", TCP 34567).
+
+nginx checks the relay key, then hands the app's request to this gate on 127.0.0.1 with the
+header X-Dvrip-Port: the port on this server where the home tunnel delivers that camera's
+DVR-IP port. The gate answers 101 Switching Protocols and from then on carries the bytes both
+ways, so the app speaks the camera's own protocol inside the relay's TLS connection.
+
+Only the ports listed in /var/lib/camviewer-relay/dvrip-ports.json (written by
+camviewer-relay-config) can be reached, and only on this server's loopback.
+"""
+import asyncio
+import json
+
+LISTEN = ("127.0.0.1", 18600)
+PORTS = "/var/lib/camviewer-relay/dvrip-ports.json"
+MAX_HEAD = 8192
+
+
+def allowed() -> set[int]:
+    try:
+        with open(PORTS, encoding="utf-8") as f:
+            return {int(p) for p in json.load(f).get("ports", [])}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+async def refuse(writer, status: str):
+    writer.write(f"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
+    try:
+        await writer.drain()
+    finally:
+        writer.close()
+
+
+async def pipe(src, dst):
+    try:
+        while data := await src.read(65536):
+            dst.write(data)
+            await dst.drain()
+    except (OSError, ConnectionError):
+        pass
+    finally:
+        try:
+            dst.close()
+        except (OSError, RuntimeError):
+            pass
+
+
+async def client(reader, writer):
+    try:
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+    except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, OSError):
+        writer.close()
+        return
+    port = None
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"x-dvrip-port":
+            try:
+                port = int(value.strip())
+            except ValueError:
+                pass
+    if port is None or port not in allowed():
+        await refuse(writer, "403 Forbidden")
+        return
+    try:
+        r2, w2 = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 5)
+    except (OSError, asyncio.TimeoutError):
+        await refuse(writer, "502 Bad Gateway")      # the home tunnel isn't up
+        return
+    writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: camviewer-dvrip\r\n"
+                 b"Connection: Upgrade\r\n\r\n")
+    await writer.drain()
+    await asyncio.gather(pipe(reader, w2), pipe(r2, writer))
+
+
+async def main():
+    server = await asyncio.start_server(client, *LISTEN, limit=MAX_HEAD)
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

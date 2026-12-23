@@ -440,8 +440,17 @@ PT = {
     "Edit the camera (right-click it in the list) and check its password.":
         "Edite a câmera (botão direito nela na lista) e confira a senha.",
     "Can't reach the camera's memory card.": "Não foi possível acessar o cartão de memória da câmera.",
-    "Recordings open only when this PC is on the same network as the camera.":
-        "As gravações só abrem quando este PC está na mesma rede da câmera.",
+    "Recordings open when this PC is on the camera's network, or away from home through your cloud relay (the cloud button in the main window).":
+        "As gravações abrem com este PC na rede da câmera, ou fora de casa pelo seu relay na nuvem (o botão da nuvem na janela principal).",
+    "The relay didn't accept its key.": "O relay não aceitou a chave.",
+    "Check the relay's key with the cloud button in the main window.": "Confira a chave do relay no botão da nuvem na janela principal.",
+    "Your relay can't open recordings yet.": "Seu relay ainda não abre gravações.",
+    "Update the relay on your server (see relay/README.md), then try again.": "Atualize o relay no seu servidor (veja relay/README.md) e tente de novo.",
+    "The relay can't reach home right now.": "O relay não está alcançando sua casa agora.",
+    "The connection from home to the relay is down: check the router or PC that keeps it open.": "A conexão de casa com o relay caiu: confira o roteador ou o PC que a mantém aberta.",
+    "Can't reach the relay.": "Não foi possível alcançar o relay.",
+    "Through your relay": "Pelo seu relay",
+    "Away from home, the recordings come through your cloud relay: copies take a little longer.": "Fora de casa, as gravações vêm pelo seu relay na nuvem: as cópias demoram um pouco mais.",
     "Couldn't turn this recording into a video.": "Não foi possível transformar esta gravação em vídeo.",
     "Couldn't write the file.": "Não foi possível gravar o arquivo.",
     "The camera didn't answer as expected.": "A câmera não respondeu como esperado.",

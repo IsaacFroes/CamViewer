@@ -11,6 +11,9 @@
 ///    "sub": "cam1_sub", "onvif": "/camviewer/onvif/cam1"}]}
 /// video: rtsps://camviewer:<key>@<host>:<rtsps_port>/<main or sub>
 /// ONVIF: https://<host>:8443<onvif>/onvif/device_service (and the camera's other services)
+/// recordings: TLS to <host>:8443, "GET <dvrip> HTTP/1.1" with the key and
+///   "Upgrade: camviewer-dvrip"; after the relay's "101 Switching Protocols", the camera's own
+///   recordings protocol (XMEye DVR-IP, lib/rec/xmeye.dart) runs inside the connection
 /// ```
 library;
 
@@ -18,13 +21,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models.dart';
+import '../rec/xmeye.dart' show Conn;
 import '../store.dart';
 import 'rtsp.dart';
 
 /// A camera as the relay lists it.
 class RelayCamera {
-  const RelayCamera({required this.name, required this.realm, required this.main, this.sub = '', this.onvif = ''});
+  const RelayCamera(
+      {required this.name, required this.realm, required this.main, this.sub = '', this.onvif = '', this.dvrip = ''});
   final String name, realm, main, sub, onvif;
+  final String dvrip; // the recordings door, e.g. /camviewer/dvrip/cam1 ("" on an older relay)
 
   factory RelayCamera.fromJson(Map<String, dynamic> j) => RelayCamera(
         name: (j['name'] ?? '') as String,
@@ -32,13 +38,15 @@ class RelayCamera {
         main: (j['main'] ?? '') as String,
         sub: (j['sub'] ?? '') as String,
         onvif: (j['onvif'] ?? '') as String,
+        dvrip: (j['dvrip'] ?? '') as String,
       );
 }
 
 class RelayError implements Exception {
-  RelayError(this.message, {this.refused = false});
+  RelayError(this.message, {this.refused = false, this.status = 0});
   final String message;
   final bool refused; // the relay answered but didn't accept the key
+  final int status; // the relay's HTTP answer, when there was one
   @override
   String toString() => message;
 }
@@ -141,6 +149,49 @@ class Relay {
   }
 
   String onvifBase(RelayCamera rc) => 'https://$_https${rc.onvif}';
+
+  /// A connection to the camera's recordings port through the relay: TLS with the key, and from
+  /// the relay's 101 on, the camera's own protocol inside it. Throws RelayError.
+  Future<Conn> openDvrip(RelayCamera rc, {Duration timeout = const Duration(seconds: 10)}) async {
+    if (rc.dvrip.isEmpty) throw RelayError("the relay doesn't carry this camera's recordings");
+    final port = int.tryParse(_https.split(':').last) ?? defaultHttpsPort;
+    final SecureSocket sock;
+    try {
+      sock = await SecureSocket.connect(host, port, timeout: timeout);
+    } on SocketException catch (e) {
+      throw RelayError("can't reach the relay (${e.osError?.message ?? e.message})");
+    } on HandshakeException catch (e) {
+      throw RelayError('the relay connection failed (${e.message})');
+    }
+    sock.setOption(SocketOption.tcpNoDelay, true);
+    final conn = Conn(sock);
+    try {
+      conn.write(utf8.encode('GET ${rc.dvrip} HTTP/1.1\r\nHost: $host\r\nX-Relay-Key: $key\r\n'
+          'Upgrade: camviewer-dvrip\r\nConnection: Upgrade\r\n\r\n'));
+      final head = <int>[];
+      // byte by byte: what follows the reply is the camera's
+      while (!(head.length >= 4 &&
+          head[head.length - 4] == 13 &&
+          head[head.length - 3] == 10 &&
+          head[head.length - 2] == 13 &&
+          head[head.length - 1] == 10)) {
+        if (head.length > 8192) throw RelayError('the relay closed the connection');
+        head.add((await conn.read(1, timeout))[0]);
+      }
+      final parts = latin1.decode(head).split(' ');
+      final status = parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0;
+      if (status != 101) {
+        throw RelayError('the relay answered $status', refused: status == 401 || status == 403, status: status);
+      }
+      return conn;
+    } on RelayError {
+      conn.destroy();
+      rethrow;
+    } catch (e) {
+      conn.destroy();
+      throw RelayError('the relay connection failed ($e)');
+    }
+  }
 }
 
 /// How to reach the camera right now: null = directly (it answers here, as itself), else its

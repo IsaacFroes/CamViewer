@@ -12,7 +12,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Server,
     [string]$Key = "$env:USERPROFILE\.ssh\camviewer_relay",
     # server loopback port : camera address : camera port, as in relay.json
-    [string[]]$Forward = @('18554:192.168.1.10:554', '18899:192.168.1.10:8899')
+    [string[]]$Forward = @('18554:192.168.1.10:554', '18899:192.168.1.10:8899', '18567:192.168.1.10:34567')
 )
 
 $ssh = "$env:windir\System32\OpenSSH\ssh.exe"

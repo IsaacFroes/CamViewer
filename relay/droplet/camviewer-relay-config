@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Writes the CamViewer relay's configuration from /etc/camviewer-relay/relay.json.
 
-Produces the MediaMTX config (video over RTSPS), the nginx site (camera list and ONVIF over
-HTTPS), the public camera list the app reads, a copy of the TLS certificate MediaMTX can
-read, and the home tunnel's authorized_keys (it may only open the cameras' ports here). Reloads nginx and restarts MediaMTX when something changed. Run it after editing
-relay.json; certbot runs it after renewing the certificate.
+Produces the MediaMTX config (video over RTSPS), the nginx site (camera list, ONVIF and the
+recordings door over HTTPS), the public camera list the app reads, the ports the recordings
+gate may open, a copy of the TLS certificate MediaMTX can read, and the home tunnel's
+authorized_keys (it may only open the cameras' ports here). Reloads nginx and restarts MediaMTX
+when something changed. Run it after editing relay.json; certbot runs it after renewing the
+certificate.
 
 relay.json (root-only, it holds the camera passwords and the relay key):
 {
@@ -14,14 +16,15 @@ relay.json (root-only, it holds the camera passwords and the relay key):
   "tunnel_keys": ["ssh-ed25519 AAAA... home"],
   "cameras": [
     {"id": "cam1", "name": "Street", "realm": "4f2a9c3e81d07b65",
-     "rtsp_port": 18554, "onvif_port": 18899,
+     "rtsp_port": 18554, "onvif_port": 18899, "dvrip_port": 18567,
      "user": "admin", "password": "...",
      "main": "/user={user}&password={password}&channel=1&stream=0.sdp",
      "sub": "/user={user}&password={password}&channel=1&stream=1.sdp"}
   ]
 }
-rtsp_port / onvif_port are where the home tunnel delivers the camera's RTSP and ONVIF ports
-on this server (127.0.0.1 only).
+rtsp_port / onvif_port / dvrip_port are where the home tunnel delivers the camera's RTSP, ONVIF
+and XMEye recordings (DVR-IP, 34567) ports on this server (127.0.0.1 only). dvrip_port is
+optional: without it the apps can't open that camera's recordings away from home.
 """
 import base64
 import hashlib
@@ -39,6 +42,8 @@ MTX_CONF = f"{MTX_DIR}/mediamtx.yml"
 NGINX_SITE = "/etc/nginx/sites-available/camviewer-relay"
 NGINX_LINK = "/etc/nginx/sites-enabled/camviewer-relay"
 PUBLIC_LIST = "/var/lib/camviewer-relay/cameras.json"
+DVRIP_PORTS = "/var/lib/camviewer-relay/dvrip-ports.json"     # read by camviewer-dvrip-gate
+DVRIP_GATE = "127.0.0.1:18600"
 TUNNEL_KEYS = "/var/lib/camrelay/.ssh/authorized_keys"
 
 
@@ -158,6 +163,8 @@ def main():
                 entry["sub"] = cam["id"] + suffix
         if cam.get("onvif_port"):
             entry["onvif"] = f"/camviewer/onvif/{cam['id']}"
+        if cam.get("dvrip_port"):
+            entry["dvrip"] = f"/camviewer/dvrip/{cam['id']}"
         public.append(entry)
     changed_mtx |= write_if_changed(MTX_CONF, "\n".join(y) + "\n", 0o640, ("root", "mediamtx"))
 
@@ -174,6 +181,21 @@ def main():
                 "        proxy_set_header X-Relay-Key \"\";",
                 "        proxy_connect_timeout 5s;",
                 "        proxy_read_timeout 15s;",
+                "    }",
+            ]
+        if cam.get("dvrip_port"):
+            # the recordings: after the gate's 101 nginx just carries the camera's own protocol
+            locs += [
+                f"    location = /camviewer/dvrip/{cam['id']} {{",
+                f"        proxy_pass http://{DVRIP_GATE};",
+                "        proxy_http_version 1.1;",
+                "        proxy_set_header Upgrade $http_upgrade;",
+                "        proxy_set_header Connection \"upgrade\";",
+                f"        proxy_set_header X-Dvrip-Port {int(cam['dvrip_port'])};",
+                "        proxy_set_header X-Relay-Key \"\";",
+                "        proxy_connect_timeout 5s;",
+                "        proxy_read_timeout 120s;",
+                "        proxy_send_timeout 120s;",
                 "    }",
             ]
     site = "\n".join([
@@ -210,9 +232,12 @@ def main():
     os.makedirs(os.path.dirname(PUBLIC_LIST), exist_ok=True)
     changed_nginx |= write_if_changed(
         PUBLIC_LIST, json.dumps({"rtsps_port": rtsps, "cameras": public}, indent=1) + "\n", 0o644)
+    dvrip = sorted({int(cam["dvrip_port"]) for cam in cams if cam.get("dvrip_port")})
+    write_if_changed(DVRIP_PORTS, json.dumps({"ports": dvrip}) + "\n", 0o644)
 
     # the home tunnel: forwarding to the cameras' ports on this server's loopback, nothing else
-    ports = sorted({int(cam[k]) for cam in cams for k in ("rtsp_port", "onvif_port") if cam.get(k)})
+    ports = sorted({int(cam[k]) for cam in cams for k in ("rtsp_port", "onvif_port", "dvrip_port")
+                    if cam.get(k)})
     allow = ",".join(f'permitlisten="127.0.0.1:{p}"' for p in ports)
     lines = ["# Written by camviewer-relay-config from /etc/camviewer-relay/relay.json: edit that instead."]
     for k in c.get("tunnel_keys", []):

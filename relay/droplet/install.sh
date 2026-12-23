@@ -5,7 +5,8 @@
 #   sh install.sh <certificate name in /etc/letsencrypt/live>
 #
 # Installs MediaMTX (video over RTSPS), a "camrelay" SSH account that can only open the home
-# tunnel's ports on this server's loopback, the config generator and a certbot hook. Then edit
+# tunnel's ports on this server's loopback, the gate to the cameras' recordings, the config
+# generator and a certbot hook. Then edit
 # /etc/camviewer-relay/relay.json (cameras) and run camviewer-relay-config.
 set -eu
 
@@ -79,6 +80,33 @@ EOF
 sshd -t
 systemctl reload ssh
 
+# --- the recordings gate (nginx hands it the app's connection after checking the key) ----------
+install -m 755 "$HERE/camviewer-dvrip-gate" /usr/local/sbin/camviewer-dvrip-gate
+cat > /etc/systemd/system/camviewer-dvrip-gate.service <<'UNIT'
+[Unit]
+Description=CamViewer relay: the cameras' recordings (XMEye DVR-IP) behind nginx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/sbin/camviewer-dvrip-gate
+DynamicUser=yes
+Restart=always
+RestartSec=5
+MemoryMax=60M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 # --- config generator, cert hook, initial config -----------------------------------------------
 install -m 755 "$HERE/camviewer-relay-config" /usr/local/sbin/camviewer-relay-config
 install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
@@ -107,8 +135,9 @@ EOF
 fi
 
 systemctl daemon-reload
-systemctl enable mediamtx >/dev/null
+systemctl enable mediamtx camviewer-dvrip-gate >/dev/null
 /usr/local/sbin/camviewer-relay-config
 systemctl start mediamtx
+systemctl restart camviewer-dvrip-gate
 echo "next: add the cameras and the home tunnel's public key to /etc/camviewer-relay/relay.json,"
 echo "then run camviewer-relay-config (see relay/README.md)"

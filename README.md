@@ -76,24 +76,28 @@ The **Backup** button saves the names and pictures to a file, or loads them on a
 <br clear="right">
 </details>
 
-## Watch recordings (Windows)
+## Watch recordings
 
-Cameras with a memory card keep recordings on it. For **XMEye / iCSee** cameras, open one camera and click the clock icon under the video, or right-click it and choose **Recordings…**.
+Cameras with a memory card keep recordings on it. For **XMEye / iCSee** cameras, open one camera and click the clock icon under the video, or right-click it and choose **Recordings…**. On Android, tap the clock icon at the top of an open camera, or hold the camera on the main screen.
 
-<img src="docs/images/recordings.jpg" alt="The Recordings window: a clip playing in a wooden frame, a 24-hour line with a dot for each event, and the day's events listed on the right with a picture of each" width="100%">
+<img src="docs/images/recordings.jpg" alt="The Recordings window: a clip playing in a wooden frame, a 24-hour line with a dot for each of that day's events, and every event listed on the right, newest first under a heading for each day, with a picture of each" width="100%">
 
 - **Recordings:** every event on the memory card is in one list, newest first, with a heading for each day, its time and date and the picture the camera took of the moment; scroll down to go further back. Every event of the day is also a dot on the 24-hour line under the video; scroll the mouse wheel on the line to zoom in, down to the second. Click a card or a dot to play it. To see a single day, use **Filter by day**: the calendar shades each day darker the more events it holds.
 - **Save a copy** turns a clip into an MP4 that plays anywhere. Select several to save them all at once.
 - **Recording settings:** record all the time, only when something moves, or never; every day or only at certain hours; how sensitive, only for people, and how many seconds to keep before and after.
 - **Memory card:** how full it is and which dates it holds. These cameras can't delete single recordings, so **Erase memory card** wipes everything, after you type the camera's password again.
 
-Recordings open only when the PC is on the same network as the camera.
+Recordings open on the camera's network, and also away from home if you set up a [relay](#away-from-home). Through the relay, the list and pictures arrive in seconds, but a clip copies only as fast as your home internet uploads, so a 20-second clip can take a minute or more.
 
 ## On your phone
 
 The Android app has the same camera grid, network scan, movement controls and saved positions.
 
 <img src="docs/images/android.jpg" alt="Three phones: the camera grid, the movement controls, and the saved positions with their pictures" width="100%">
+
+It has the same recordings too: the list of events, the day line (pinch it to zoom in), the shaded calendar, recording settings and the memory card. Tap the download arrow to save what's open, or hold cards to pick several; copies go to the phone's gallery, in **CamViewer**.
+
+<img src="docs/images/android-recordings.jpg" alt="Three phones: a picture from the camera open above the day line and the list of events, the calendar with days shaded by how many events they hold, and the recording settings" width="100%">
 
 ## Everyday tasks on Windows
 
@@ -127,7 +131,7 @@ The mark beside each name shows the camera's state: a **solid dot** is live, a *
 
 ## Away from home
 
-At home, the app connects straight to your cameras. To watch them from somewhere else, you can set up a **relay**: a small server of your own that passes the video along, encrypted. You don't have to open any ports on your home router.
+At home, the app connects straight to your cameras. To watch them from somewhere else, you can set up a **relay**: a small server of your own that passes the video and the memory card's recordings along, encrypted. You don't have to open any ports on your home router.
 
 ```mermaid
 flowchart LR
@@ -165,7 +169,7 @@ Still stuck? [Open an issue](https://github.com/IsaacFroes/CamViewer/issues) wit
 
 - **Passwords** are encrypted on your device: by Windows, for your user on that PC only, or in the Android keystore.
 - **Windows** keeps the camera list in `%APPDATA%\CamViewer`. Uninstalling the app leaves it there.
-- **Recordings** you open are copied to `%LOCALAPPDATA%\CamViewer\cache` (up to 1 GB, oldest removed first). Saved copies go to `Videos\CamViewer` (pictures to `Pictures\CamViewer`) unless you choose another folder.
+- **Recordings** you open are copied to `%LOCALAPPDATA%\CamViewer\cache` (up to 1 GB, oldest removed first). Saved copies go to `Videos\CamViewer` (pictures to `Pictures\CamViewer`) unless you choose another folder. On Android, opened recordings stay in the app's cache (up to 400 MB), and saved copies go to `Movies/CamViewer` and `Pictures/CamViewer`.
 - **Updates** install over the old version and keep your cameras.
 
 ## For developers

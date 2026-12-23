@@ -15,6 +15,7 @@ import 'actions.dart';
 import 'align_overlay.dart';
 import 'camera_feed.dart';
 import 'ptz_panel.dart';
+import 'rec/recordings_page.dart';
 
 class SinglePage extends StatefulWidget {
   const SinglePage({super.key, required this.store, required this.cameraId});
@@ -29,6 +30,7 @@ class _SinglePageState extends State<SinglePage> {
   final _feedKey = GlobalKey<CameraFeedState>();
   final _align = ValueNotifier<AlignProgress?>(null);
   bool _full = false;
+  bool _covered = false; // Recordings is open on top: no live video meanwhile (it needs the bandwidth)
   int _sharpUsers = 0; // lining up / taking a position's picture: they need the HD stream
   bool _sharp = false; // showing HD for them (stays a moment after, so taps in a row don't flip-flop)
   Timer? _sharpOff;
@@ -59,6 +61,12 @@ class _SinglePageState extends State<SinglePage> {
     });
   }
 
+  Future<void> _recordings(Camera c) async {
+    setState(() => _covered = true);
+    await openRecordings(context, widget.store, c);
+    if (mounted) setState(() => _covered = false);
+  }
+
   void _toggleFull() {
     setState(() => _full = !_full);
     SystemChrome.setEnabledSystemUIMode(_full ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
@@ -87,7 +95,7 @@ class _SinglePageState extends State<SinglePage> {
           aspectRatio: 16 / 9,
           child: GestureDetector(
             onDoubleTap: _toggleFull,
-            child: appVisible.value
+            child: appVisible.value && !_covered
                 ? CameraFeed(
                     key: _feedKey,
                     camera: c,
@@ -168,6 +176,13 @@ class _SinglePageState extends State<SinglePage> {
               ]),
             ),
             actions: [
+              // recordings: cameras whose memory card the app can read (XMEye)
+              if (c.preset == 'xmeye')
+                IconButton(
+                  tooltip: tr("Recordings on the camera's memory card"),
+                  icon: const Icon(Icons.history),
+                  onPressed: () => _recordings(c),
+                ),
               IconButton(
                 tooltip: tr('Edit…'),
                 icon: const Icon(Icons.edit_outlined),

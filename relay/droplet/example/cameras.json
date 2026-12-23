@@ -6,7 +6,8 @@
    "realm": "4f2a9c3e81d07b65",
    "main": "cam1",
    "sub": "cam1_sub",
-   "onvif": "/camviewer/onvif/cam1"
+   "onvif": "/camviewer/onvif/cam1",
+   "dvrip": "/camviewer/dvrip/cam1"
   }
  ]
 }

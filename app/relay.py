@@ -11,10 +11,13 @@ What the app expects from the server, all with the header ``X-Relay-Key: <key>``
        "sub": "cam1_sub", "onvif": "/camviewer/onvif/cam1"}]}
     video: rtsps://camviewer:<key>@<host>:<rtsps_port>/<main or sub>
     ONVIF: https://<host>:8443<onvif>/onvif/device_service (and the camera's other services)
+    recordings: GET https://<host>:8443<dvrip> with "Upgrade: camviewer-dvrip"; after the
+      relay's 101 the TLS connection carries the camera's own XMEye protocol (DVR-IP)
 """
 import asyncio
 import json
 import re
+import socket
 import ssl
 import threading
 import time
@@ -36,12 +39,14 @@ class RelayCamera:
     main: str
     sub: str = ""
     onvif: str = ""
+    dvrip: str = ""            # the door to the camera's recordings (XMEye cameras)
 
 
 class RelayError(Exception):
-    def __init__(self, message: str, refused: bool = False):
+    def __init__(self, message: str, refused: bool = False, status: int = 0):
         super().__init__(message)
         self.refused = refused     # the relay answered but didn't accept the key
+        self.status = status       # its HTTP answer, when it gave one (502: home is unreachable)
 
 
 def normalize_address(text: str) -> str:
@@ -71,7 +76,7 @@ def fetch_cameras(address: str, key: str, timeout: float = 8) -> tuple[int, list
         raise RelayError(str(reason)) from None
     cams = [RelayCamera(name=str(c.get("name", "")), realm=str(c.get("realm", "")),
                         main=str(c.get("main", "")), sub=str(c.get("sub", "")),
-                        onvif=str(c.get("onvif", "")))
+                        onvif=str(c.get("onvif", "")), dvrip=str(c.get("dvrip", "")))
             for c in data.get("cameras", []) if isinstance(c, dict) and c.get("main")]
     return int(data.get("rtsps_port", 8322)), cams
 
@@ -241,6 +246,42 @@ def player_url(rc: RelayCamera, sub: bool) -> str:
 
 
 RELAY = Relay()
+
+
+def open_dvrip(rc: RelayCamera, timeout: float = 10) -> socket.socket:
+    """A connection to the camera's recordings port (XMEye DVR-IP) through the relay: TLS to
+    the relay with the key, and from the relay's 101 on, the camera's own protocol inside it.
+    Raises RelayError."""
+    if not rc.dvrip:
+        raise RelayError("the relay doesn't carry this camera's recordings")
+    host, _, port = RELAY.address.partition(":")
+    port = int(port or DEFAULT_HTTPS_PORT)
+    try:
+        raw = socket.create_connection((host, port), timeout=timeout)
+    except OSError as e:
+        raise RelayError(f"can't reach the relay ({e.strerror or e})") from None
+    try:
+        s = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+        s.settimeout(timeout)
+        s.sendall((f"GET {rc.dvrip} HTTP/1.1\r\nHost: {host}\r\nX-Relay-Key: {RELAY.key}\r\n"
+                   "Upgrade: camviewer-dvrip\r\nConnection: Upgrade\r\n\r\n").encode())
+        head = b""
+        while not head.endswith(b"\r\n\r\n"):     # byte by byte: what follows is the camera's
+            b = s.recv(1)
+            if not b or len(head) > 8192:
+                raise RelayError("the relay closed the connection")
+            head += b
+    except (OSError, ssl.SSLError) as e:
+        raw.close()
+        raise RelayError(f"the relay connection failed ({e})") from None
+    try:
+        status = int(head.split(b" ", 2)[1])
+    except (IndexError, ValueError):
+        status = 0
+    if status != 101:
+        s.close()
+        raise RelayError(f"the relay answered {status}", refused=status in (401, 403), status=status)
+    return s
 
 
 def via_relay(cam) -> RelayCamera | None:

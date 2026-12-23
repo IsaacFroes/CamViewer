@@ -13,6 +13,7 @@
       "realm": "4f2a9c3e81d07b65",
       "rtsp_port": 18554,
       "onvif_port": 18899,
+      "dvrip_port": 18567,
       "user": "admin",
       "password": "camera-password",
       "main": "/user={user}&password={password}&channel=1&stream=0.sdp",

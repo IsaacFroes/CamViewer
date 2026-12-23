@@ -29,10 +29,10 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QButtonGroup,
                                QScrollArea, QSizePolicy, QSlider, QStackedWidget, QStyle,
                                QStyledItemDelegate, QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import recfile, recsettings, xmeye
+from . import recfile, recsettings, relay, xmeye
 from .config import Camera, data_dir, snapshots_dir
 from .i18n import language, tr
-from .theme import (ALCOVE, AMBER, DIM, G_CALENDAR, G_CLOSE, G_FOLDER, G_LOCK, G_MUTE, G_NEXT,
+from .theme import (ALCOVE, AMBER, DIM, G_CALENDAR, G_CLOSE, G_CLOUD, G_FOLDER, G_LOCK, G_MUTE, G_NEXT,
                     G_PAUSE, G_PICTURE, G_PLAY, G_PREV, G_REFRESH, G_SAVE, G_VIDEO, G_VOLUME,
                     G_WARNING, G_ZOOM_IN, G_ZOOM_OUT, INK, INK_SOFT, LINE, MAT, MAT_HOVER, TEXT,
                     VIDEO_BG, WALL, WALNUT, glyph_icon, ui_font)
@@ -139,14 +139,36 @@ def clock_text(sec: float) -> str:
         else f"{sec // 60}:{sec % 60:02d}"
 
 
+class RouteError(xmeye.XmError):
+    """The camera couldn't be reached through the cloud relay. kind: "refused" (the key),
+    "home" (the relay can't reach home), "old" (the relay doesn't carry recordings), "relay"."""
+
+    def __init__(self, text: str, kind: str):
+        super().__init__(text)
+        self.kind = kind
+
+
 def friendly_error(e: Exception) -> tuple[str, str]:
     """(title, what to do) for an error from the camera or the conversion."""
     if isinstance(e, xmeye.AuthError):
         return (tr("The camera rejected the username or password."),
                 tr("Edit the camera (right-click it in the list) and check its password."))
+    if isinstance(e, RouteError):
+        if e.kind == "refused":
+            return (tr("The relay didn't accept its key."),
+                    tr("Check the relay's key with the cloud button in the main window."))
+        if e.kind == "old":
+            return (tr("Your relay can't open recordings yet."),
+                    tr("Update the relay on your server (see relay/README.md), then try again."))
+        if e.kind == "home":
+            return (tr("The relay can't reach home right now."),
+                    tr("The connection from home to the relay is down: check the router or PC "
+                       "that keeps it open."))
+        return tr("Can't reach the relay."), _sentence(tr(str(e)))
     if isinstance(e, xmeye.XmError) and "reach" in str(e):
         return (tr("Can't reach the camera's memory card."),
-                tr("Recordings open only when this PC is on the same network as the camera."))
+                tr("Recordings open when this PC is on the camera's network, or away from home "
+                   "through your cloud relay (the cloud button in the main window)."))
     if isinstance(e, recfile.ConvertError):
         return tr("Couldn't turn this recording into a video."), _sentence(tr(str(e)))
     if isinstance(e, OSError):
@@ -215,11 +237,15 @@ class Job:
 class CamWorker(QObject):
     """Runs camera jobs one at a time, most urgent first (lower priority number)."""
     finished = Signal(object, object)        # Job, result (or the Exception it raised)
+    routed = Signal(bool)                    # True: away from home, through the cloud relay
     progress = Signal(object, float)         # Job, fraction done
 
     def __init__(self, cam: Camera, parent=None):
         super().__init__(parent)
+        self.cam = cam
         self.ip, self.user, self.password = cam.ip, cam.username, cam.password
+        self._route: relay.RelayCamera | None = None
+        self._route_known = False
         self.cache = cache_dir(cam.id)
         self._q: queue.PriorityQueue = queue.PriorityQueue()
         self._seq = itertools.count()
@@ -280,12 +306,34 @@ class CamWorker(QObject):
             self._session.close()
             self._session = None
 
+    def _connector(self):
+        """How sessions reach the camera: None = directly; away from home, a function that opens
+        a connection through the cloud relay. Decided once per window (it can take a few
+        seconds, so only in the worker thread)."""
+        if not self._route_known:
+            self._route = relay.via_relay(self.cam)
+            self._route_known = True
+            self.routed.emit(self._route is not None)
+        rc = self._route
+        if rc is None:
+            return None
+
+        def connect():
+            try:
+                return relay.open_dvrip(rc)
+            except relay.RelayError as e:
+                kind = "refused" if e.refused else "home" if e.status in (502, 504) else \
+                    "old" if not rc.dvrip or e.status == 404 else "relay"
+                raise RouteError(str(e), kind) from None
+        return connect
+
     def command(self, fn):
         """fn(session) on a reused logged-in connection; reconnects once if it went stale."""
         for attempt in (0, 1):
             if self._session is None or time.time() - self._used > SESSION_IDLE:
                 self._close_session()
-                self._session = xmeye.Session(self.ip, self.user, self.password)
+                self._session = xmeye.Session(self.ip, self.user, self.password,
+                                              connect=self._connector())
                 self._session.login()
             try:
                 out = fn(self._session)
@@ -308,7 +356,7 @@ class CamWorker(QObject):
             os.utime(path)
             return path
         part = path + ".part"
-        s = xmeye.Session(self.ip, self.user, self.password)
+        s = xmeye.Session(self.ip, self.user, self.password, connect=self._connector())
         s.login()
         job.session = s
 
@@ -1303,6 +1351,8 @@ class RecordingsWindow(QDialog):
         self.worker = CamWorker(cam, self)
         self.worker.finished.connect(self._on_done)
         self.worker.progress.connect(self._on_progress)
+        self.worker.routed.connect(lambda away: (self.route_label.setVisible(away),
+                                                 self.route_text.setVisible(away)))
 
         self.months: dict = {}            # (year, month) -> set of days with recordings
         self.day_data: dict[dt.date, tuple[list, list]] = {}   # day -> (clips, pictures), oldest first
@@ -1379,6 +1429,16 @@ class RecordingsWindow(QDialog):
         self.page_choice.changed.connect(self._page_changed)
         top.addWidget(self.page_choice)
         top.addStretch(1)
+        # away from home: the recordings come through the cloud relay
+        self.route_label = QLabel()
+        self.route_label.setPixmap(glyph_icon(G_CLOUD, DIM).pixmap(20, 20))
+        self.route_text = dim(tr("Through your relay"), wrap=False)
+        tip = tr("Away from home, the recordings come through your cloud relay: copies take a "
+                 "little longer.")
+        for w in (self.route_label, self.route_text):
+            w.setToolTip(tip)
+            w.hide()
+            top.addWidget(w)
         return top
 
     def _build_filter_bar(self) -> QWidget:

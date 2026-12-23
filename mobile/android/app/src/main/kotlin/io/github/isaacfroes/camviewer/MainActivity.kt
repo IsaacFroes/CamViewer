@@ -32,6 +32,31 @@ class MainActivity : FlutterActivity() {
                     multicastLock?.let { if (it.isHeld) it.release() }
                     result.success(null)
                 }
+                // a camera recording into an .mp4 (Mp4Writer), off the main thread
+                "toMp4" -> {
+                    val src = call.argument<String>("src")!!
+                    val dst = call.argument<String>("dst")!!
+                    Thread {
+                        try {
+                            Mp4Writer.write(File(src), File(dst))
+                            runOnUiThread { result.success(null) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("mp4", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
+                "saveVideo" -> {
+                    val path = call.argument<String>("path")!!
+                    val name = call.argument<String>("name")!!
+                    Thread {
+                        try {
+                            saveVideo(File(path), name)
+                            runOnUiThread { result.success(null) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { result.error("save", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
                 "saveImage" -> {
                     try {
                         val bytes = call.argument<ByteArray>("bytes")!!
@@ -69,6 +94,36 @@ class MainActivity : FlutterActivity() {
             val file = File(dir, name)
             file.writeBytes(bytes)
             MediaScannerConnection.scanFile(this, arrayOf(file.path), arrayOf("image/jpeg"), null)
+        }
+    }
+
+    /** Puts a copy of a video in the gallery, under Movies/CamViewer. */
+    private fun saveVideo(src: File, name: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CamViewer")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("MediaStore insert failed")
+            try {
+                contentResolver.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out) } }
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "CamViewer")
+            dir.mkdirs()
+            val file = File(dir, name)
+            src.copyTo(file, overwrite = true)
+            MediaScannerConnection.scanFile(this, arrayOf(file.path), arrayOf("video/mp4"), null)
         }
     }
 

@@ -149,10 +149,11 @@ class Session:
     """
 
     def __init__(self, ip: str, user: str, password: str, port: int | None = None,
-                 timeout: float = 8):
+                 timeout: float = 8, connect=None):
         self.ip, self.user, self.password = ip, user, password
         self.port = port or PORT
         self.timeout = timeout
+        self.connect = connect      # () -> a connected socket (the cloud relay); None: directly
         self.sock: socket.socket | None = None
         self.session = 0
         self.seq = 0
@@ -169,10 +170,13 @@ class Session:
         self.close()
 
     def login(self):
-        try:
-            self.sock = socket.create_connection((self.ip, self.port), timeout=self.timeout)
-        except OSError as e:
-            raise XmError(f"can't reach the camera ({e.strerror or e})") from None
+        if self.connect is not None:
+            self.sock = self.connect()          # raises XmError itself
+        else:
+            try:
+                self.sock = socket.create_connection((self.ip, self.port), timeout=self.timeout)
+            except OSError as e:
+                raise XmError(f"can't reach the camera ({e.strerror or e})") from None
         self.sock.settimeout(self.timeout)
         r = self._ask(LOGIN, {"EncryptType": "MD5", "LoginType": "DVRIP-Web",
                               "PassWord": sofia_hash(self.password), "UserName": self.user},
