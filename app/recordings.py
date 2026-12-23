@@ -13,13 +13,14 @@ camera, which allows only a few connections, never gets more than one from here.
 import datetime as dt
 import html
 import itertools
+import math
 import os
 import queue
 import subprocess
 import threading
 import time
 
-from PySide6.QtCore import (QDate, QLocale, QObject, QPointF, QRectF, QSize, Qt, QTime, QTimer,
+from PySide6.QtCore import (QDate, QLocale, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTime, QTimer,
                             Signal)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap, QTextCharFormat
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QButtonGroup, QCalendarWidget,
@@ -31,14 +32,15 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QButtonGroup,
 from . import recfile, recsettings, xmeye
 from .config import Camera, data_dir, snapshots_dir
 from .i18n import language, tr
-from .theme import (ALCOVE, AMBER, DIM, G_CALENDAR, G_FOLDER, G_LOCK, G_MUTE, G_NEXT, G_PAUSE,
-                    G_PICTURE, G_PLAY, G_PREV, G_REFRESH, G_SAVE, G_VIDEO, G_VOLUME, G_WARNING,
-                    G_ZOOM_IN, G_ZOOM_OUT,
-                    INK, INK_SOFT, LINE, MAT, MAT_HOVER, TEXT, VIDEO_BG, WALL, glyph_icon,
-                    ui_font)
+from .theme import (ALCOVE, AMBER, DIM, G_CALENDAR, G_CLOSE, G_FOLDER, G_LOCK, G_MUTE, G_NEXT,
+                    G_PAUSE, G_PICTURE, G_PLAY, G_PREV, G_REFRESH, G_SAVE, G_VIDEO, G_VOLUME,
+                    G_WARNING, G_ZOOM_IN, G_ZOOM_OUT, INK, INK_SOFT, LINE, MAT, MAT_HOVER, TEXT,
+                    VIDEO_BG, WALL, WALNUT, glyph_icon, ui_font)
 from .video import NameCard, VideoSurface, flat_button, vlc_instance
 
 ROLE_FILE = Qt.UserRole
+ROLE_HEADER = Qt.UserRole + 1         # a day's heading in the list (its date)
+ROLE_FOOTER = Qt.UserRole + 2         # the list's last row: (text, click to try again)
 THUMB_W, THUMB_H = 96, 54
 CACHE_LIMIT = 1_000_000_000          # bytes of copied recordings kept on this PC
 SESSION_IDLE = 20                    # seconds a command connection is reused (camera drops at 30)
@@ -91,6 +93,26 @@ def span_text(first: dt.date, last: dt.date) -> str:
     if first == last:
         return one(last, True)
     return tr("{first} to {last}", first=one(first, first.year != last.year), last=one(last, True))
+
+
+def day_text(d: dt.date) -> str:
+    """Short enough for a button: 'Today, 23 December', '26 May 2025', '2 November'."""
+    today = dt.date.today()
+    if d in (today, today - dt.timedelta(days=1)):
+        return date_text(d)
+    lang = _lang()
+    month = _MONTHS[lang][d.month - 1]
+    year = d.year != today.year
+    if lang == "pt":
+        return f"{d.day} de {month}" + (f" de {d.year}" if year else "")
+    return f"{d.day} {month}" + (f" {d.year}" if year else "")
+
+
+def count_text(n: int, kind: str) -> str:
+    """'1 clip', '6 clips', '1 picture', '64 pictures'."""
+    if kind == "clips":
+        return tr("1 clip") if n == 1 else tr("{n} clips", n=n)
+    return tr("1 picture") if n == 1 else tr("{n} pictures", n=n)
 
 
 def size_text(n: int) -> str:
@@ -212,14 +234,15 @@ class CamWorker(QObject):
         self._q.put((priority, next(self._seq), job))
         return job
 
-    def cancel(self, kind: str | None = None):
-        """Drop queued jobs of this kind (all if None) and break off the running one."""
+    def cancel(self, kind: str | None = None, running: bool = True):
+        """Drop queued jobs of this kind (all if None) and, unless running is False, break off
+        the one under way."""
         with self._q.mutex:
             for _, _, job in self._q.queue:
                 if kind is None or job.kind == kind:
                     job.cancelled.set()
         cur = self._current
-        if cur and (kind is None or cur.kind == kind):
+        if running and cur and (kind is None or cur.kind == kind):
             cur.cancelled.set()
             if cur.session:
                 cur.session.abort()
@@ -758,10 +781,51 @@ class EventDelegate(QStyledItemDelegate):
         super().__init__(window)
         self.win = window
 
+    HEAD_H, FOOT_H, FOOT_RETRY_H, CARD_H = 44, 56, 124, 84
+
     def sizeHint(self, option, index):
-        return QSize(0, 84)
+        if index.data(ROLE_HEADER) is not None:
+            return QSize(0, self.HEAD_H)
+        foot = index.data(ROLE_FOOTER)
+        if foot is not None:
+            return QSize(0, self.FOOT_RETRY_H if foot[1] else self.FOOT_H)
+        return QSize(0, self.CARD_H)
+
+    def _paint_header(self, p: QPainter, rect, day: dt.date):
+        """The day above its cards, in the panel's section style, with how many there are."""
+        p.save()
+        f = ui_font(9, QFont.Bold)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 2)
+        p.setFont(f)
+        p.setPen(QColor(DIM))
+        r = QRectF(rect).adjusted(4, 16, -10, -6)
+        count = count_text(len(self.win.day_files(day)), self.win.kind).upper()
+        fm = QFontMetrics(f)
+        cw = fm.horizontalAdvance(count) + 4
+        p.drawText(r.adjusted(r.width() - cw, 0, 0, 0), Qt.AlignRight | Qt.AlignVCenter, count)
+        p.drawText(r.adjusted(0, 0, -cw - 12, 0), Qt.AlignLeft | Qt.AlignVCenter,
+                   fm.elidedText(date_text(day).upper(), Qt.ElideRight, int(r.width() - cw - 12)))
+        p.restore()
+
+    def _paint_footer(self, p: QPainter, option, foot):
+        text, retry = foot
+        if retry:                                   # a widget with a Try again button sits here
+            return
+        p.save()
+        p.setFont(ui_font(10.5))
+        p.setPen(QColor(DIM))
+        p.drawText(QRectF(option.rect).adjusted(8, 0, -8, 0), Qt.AlignCenter | Qt.TextWordWrap, text)
+        p.restore()
 
     def paint(self, p: QPainter, option, index):
+        day = index.data(ROLE_HEADER)
+        if day is not None:
+            self._paint_header(p, option.rect, day)
+            return
+        foot = index.data(ROLE_FOOTER)
+        if foot is not None:
+            self._paint_footer(p, option, foot)
+            return
         f: xmeye.RecFile = index.data(ROLE_FILE)
         if f is None:
             return
@@ -1041,21 +1105,133 @@ class EraseDialog(QDialog):
         self.accept()
 
 
+def _mix(a: str, b: str, t: float) -> QColor:
+    ca, cb = QColor(a), QColor(b)
+    return QColor(round(ca.red() + (cb.red() - ca.red()) * t),
+                  round(ca.green() + (cb.green() - ca.green()) * t),
+                  round(ca.blue() + (cb.blue() - ca.blue()) * t))
+
+
+def _luminance(c: QColor) -> float:
+    def lin(v: int) -> float:
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(c.red()) + 0.7152 * lin(c.green()) + 0.0722 * lin(c.blue())
+
+
+def text_on(bg: QColor) -> QColor:
+    """Ink or mat, whichever reads better on this colour."""
+    lb = _luminance(bg)
+    ink, mat = QColor(INK), QColor(MAT)
+    c_ink = (lb + 0.05) / (_luminance(ink) + 0.05)
+    c_mat = (_luminance(mat) + 0.05) / (lb + 0.05)
+    return ink if c_ink >= c_mat else mat
+
+
+# walnut (the frames' wood) soaking into the mat: five steps, from a quiet day to the busiest
+HEAT = [_mix(MAT, WALNUT, t) for t in (0.16, 0.34, 0.52, 0.76, 1.0)]
+
+
+def heat_level(n: int, most: int) -> int:
+    """0 for nothing, else 1-5: how busy the day was against the busiest day of its month."""
+    if n <= 0 or most <= 0:
+        return 0
+    return max(1, min(len(HEAT), math.ceil(len(HEAT) * n / most)))
+
+
+class CountCalendar(QCalendarWidget):
+    """A month where each day's square takes more of the walnut the more events it holds."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.has: set[dt.date] = set()          # days the camera lists as having recordings
+        self.counts: dict[dt.date, int] = {}    # events of the kind shown, once read
+        self.chosen: dt.date | None = None      # the day the list is filtered to (amber ring)
+
+    def level(self, d: dt.date) -> int:
+        n = self.counts.get(d, 0)
+        if not n:
+            return 0
+        y, m = self.yearShown(), self.monthShown()
+        most = max((c for k, c in self.counts.items() if k.year == y and k.month == m), default=0)
+        return heat_level(n, most)
+
+    def paintCell(self, p: QPainter, rect, date: QDate):
+        d = date.toPython()
+        in_month = date.month() == self.monthShown() and date.year() == self.yearShown()
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(rect, QColor(MAT))
+        side = min(rect.width(), rect.height()) - 6
+        c = QRectF(rect).center()
+        sq = QRectF(c.x() - side / 2, c.y() - side / 2, side, side)
+        lvl = self.level(d) if in_month else 0
+        if lvl:
+            p.setPen(Qt.NoPen)
+            p.setBrush(HEAT[lvl - 1])
+            p.drawRoundedRect(sq, 4, 4)
+        if in_month and d == self.chosen:
+            p.setPen(QPen(QColor(AMBER), 2.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(sq.adjusted(-1.5, -1.5, 1.5, 1.5), 5, 5)
+        counted = d in self.counts
+        recorded = in_month and d in self.has
+        if not in_month:
+            color = QColor("#C9C4B6")
+        elif d > dt.date.today():
+            color = QColor("#A8A496")
+        elif lvl:
+            color = text_on(HEAT[lvl - 1])
+        elif recorded and not counted:
+            color = QColor(INK)
+        else:
+            color = QColor(INK_SOFT)
+        f = QFont(self.font())
+        if recorded and (lvl or not counted):
+            f.setWeight(QFont.Black)
+        f.setUnderline(recorded and not counted)      # has recordings, not counted yet
+        p.setFont(f)
+        p.setPen(color)
+        p.drawText(rect, Qt.AlignCenter, str(date.day()))
+        p.restore()
+
+
+class HeatSwatches(QWidget):
+    """The five shades, lightest to darkest, for the calendar's legend."""
+    SIDE, GAP = 14, 4
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        n = len(HEAT)
+        self.setFixedSize(n * self.SIDE + (n - 1) * self.GAP, self.SIDE)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        for i, c in enumerate(HEAT):
+            p.setBrush(c)
+            p.drawRoundedRect(QRectF(i * (self.SIDE + self.GAP), 0, self.SIDE, self.SIDE), 3, 3)
+
+
 class DayPicker(QFrame):
-    """Calendar popup; days with recordings are bold, the others dimmed."""
+    """Calendar popup for filtering the list to one day. Each day is shaded by how many events
+    it holds; days with recordings not counted yet are bold and underlined."""
     picked = Signal(object)
     monthShown = Signal(int, int)
+    closed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Popup)
         self.setObjectName("Panel")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 8, 8, 8)
-        self.cal = QCalendarWidget()
+        lay.setContentsMargins(8, 8, 8, 10)
+        lay.setSpacing(8)
+        self.cal = CountCalendar()
         self.cal.setGridVisible(False)
         self.cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         self.cal.setMaximumDate(QDate.currentDate())
-        self.cal.setMinimumSize(340, 260)
+        self.cal.setMinimumSize(340, 280)
         self.cal.setLocale(QLocale(QLocale.Portuguese, QLocale.Brazil) if _lang() == "pt"
                            else QLocale(QLocale.English, QLocale.UnitedKingdom))
         same = QTextCharFormat()                   # weekends aren't special here (no red)
@@ -1074,32 +1250,44 @@ class DayPicker(QFrame):
                 b.setIcon(glyph_icon(glyph, INK))
                 b.setIconSize(QSize(18, 18))
                 b.setToolTip(tip)
-        self.cal.clicked.connect(lambda d: (self.picked.emit(d.toPython()), self.hide()))
+        self.cal.clicked.connect(self._pick)
+        self.cal.activated.connect(self._pick)              # Enter on the keyboard
+        self.cal.selectionChanged.connect(self._moved)
         self.cal.currentPageChanged.connect(lambda y, m: self.monthShown.emit(y, m))
         lay.addWidget(self.cal)
+        legend = QHBoxLayout()
+        legend.setContentsMargins(4, 0, 4, 0)
+        legend.setSpacing(8)
+        self.fewer = dim(tr("Fewer"), wrap=False)
+        self.more = dim("", wrap=False)
+        self.note = dim("", wrap=False)
+        legend.addWidget(self.fewer)
+        legend.addWidget(HeatSwatches())
+        legend.addWidget(self.more)
+        legend.addStretch(1)
+        legend.addWidget(self.note)
+        lay.addLayout(legend)
 
-    def mark(self, months: dict):
-        plain = QTextCharFormat()
-        plain.setForeground(QColor(INK_SOFT))
-        plain.setFontWeight(QFont.Normal)
-        later = QTextCharFormat()
-        later.setForeground(QColor("#A8A496"))
-        later.setFontWeight(QFont.Normal)
-        today = dt.date.today()
-        bold = QTextCharFormat()
-        bold.setForeground(QColor(INK))
-        bold.setFontWeight(QFont.Black)
-        bold.setFontUnderline(True)
-        y, m = self.cal.yearShown(), self.cal.monthShown()
-        days = months.get((y, m))
-        first = dt.date(y, m, 1)
-        for i in range(31):
-            d = first + dt.timedelta(days=i)
-            if d.month != m:
-                break
-            self.cal.setDateTextFormat(QDate(d.year, d.month, d.day),
-                                       later if d > today else
-                                       bold if days and d.day in days else plain)
+    def _pick(self, d: QDate):
+        self.hide()
+        self.picked.emit(d.toPython())
+
+    def _moved(self):
+        # the keyboard moved the selection: show where it is (setting the date from code is
+        # done with signals blocked, so it doesn't come here)
+        self.cal.chosen = self.cal.selectedDate().toPython()
+        self.cal.updateCells()
+
+    def set_data(self, months: dict, counts: dict, kind: str, counting: bool):
+        self.cal.has = {dt.date(y, m, d) for (y, m), days in months.items() for d in days}
+        self.cal.counts = counts
+        self.more.setText(tr("More clips") if kind == "clips" else tr("More pictures"))
+        self.note.setText(tr("Counting…") if counting else "")
+        self.cal.updateCells()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.closed.emit()
 
 
 # ======================================================================= the window
@@ -1117,9 +1305,18 @@ class RecordingsWindow(QDialog):
         self.worker.progress.connect(self._on_progress)
 
         self.months: dict = {}            # (year, month) -> set of days with recordings
-        self.day: dt.date | None = None
-        self.videos: list[xmeye.RecFile] = []
-        self.pictures: list[xmeye.RecFile] = []
+        self.day_data: dict[dt.date, tuple[list, list]] = {}   # day -> (clips, pictures), oldest first
+        self.stream: list[dt.date] = []   # days in the full list, newest first, as they're read
+        self.stream_job: Job | None = None
+        self.stream_end = False           # nothing older on the card
+        self.stream_error: tuple[str, str] | None = None
+        self.filter_day: dt.date | None = None
+        self.filter_error: tuple[str, str] | None = None
+        self.line_day: dt.date | None = None   # the day on the day line
+        self.rows: dict[str, int] = {}    # file key -> its row in the list
+        self.footer: QListWidgetItem | None = None
+        self.count_jobs: dict[dt.date, Job] = {}   # days read only for the calendar's shading
+        self.gen = 0                      # bumped when the card is erased: older answers are stale
         self.kind = "clips"
         self.current: xmeye.RecFile | None = None
         self.opened: dict | None = None
@@ -1162,7 +1359,8 @@ class RecordingsWindow(QDialog):
         self._set_player_idle()
 
         self._mark_copied()
-        self._load_months(dt.date.today(), back=3, then_pick_latest=True)
+        self._start()
+        self._load_card()                 # its oldest date tells the list where the card ends
 
     # ------------------------------------------------------------------ build: top bar
     def _build_top(self, status: str) -> QHBoxLayout:
@@ -1183,43 +1381,63 @@ class RecordingsWindow(QDialog):
         top.addStretch(1)
         return top
 
-    def _build_day_nav(self) -> QWidget:
-        """Earlier day / the day shown / later day / calendar, at the head of the events panel."""
-        self.day_nav = QWidget()
-        vl = QVBoxLayout(self.day_nav)
+    def _build_filter_bar(self) -> QWidget:
+        """'Filter by day' opens the calendar. With a day chosen: earlier day, the day (opens the
+        calendar again), later day, and ✕ to go back to every day."""
+        self.filter_bar = QWidget()
+        vl = QVBoxLayout(self.filter_bar)
         vl.setContentsMargins(0, 0, 0, 4)
-        vl.setSpacing(6)
-        nl = QHBoxLayout()
+        vl.setSpacing(8)
+        self.filter_off = QWidget()
+        ol = QHBoxLayout(self.filter_off)
+        ol.setContentsMargins(0, 0, 0, 0)
+        self.btn_filter = QPushButton("  " + tr("Filter by day"))
+        self.btn_filter.setIcon(glyph_icon(G_CALENDAR, TEXT))
+        self.btn_filter.setIconSize(QSize(20, 20))
+        self.btn_filter.setMinimumHeight(44)
+        self.btn_filter.clicked.connect(self._show_calendar)
+        ol.addWidget(self.btn_filter)
+        ol.addStretch(1)
+        self.filter_on = QWidget()
+        nl = QHBoxLayout(self.filter_on)
         nl.setContentsMargins(0, 0, 0, 0)
         nl.setSpacing(4)
-        vl.addLayout(nl)
+        self.btn_prev = flat_button(G_PREV, tr("Earlier day with recordings"), 22)
+        self.btn_next = flat_button(G_NEXT, tr("Later day with recordings"), 22)
+        self.btn_clear = flat_button(G_CLOSE, tr("Show all days"), 18)
+        for b in (self.btn_prev, self.btn_next, self.btn_clear):
+            b.setFixedSize(44, 44)
+            b.setFocusPolicy(Qt.TabFocus)           # the only way back to every day
+            b.setAccessibleName(b.toolTip())
+        self.btn_day = QPushButton()
+        self.btn_day.setIcon(glyph_icon(G_CALENDAR, TEXT))
+        self.btn_day.setIconSize(QSize(20, 20))
+        self.btn_day.setMinimumHeight(44)
+        self.btn_day.setFont(ui_font(11.5, QFont.Bold))
+        self.btn_day.setToolTip(tr("Pick another day"))
+        self.btn_day.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.btn_day.clicked.connect(self._show_calendar)
+        self.btn_prev.clicked.connect(lambda: self._step_day(-1))
+        self.btn_next.clicked.connect(lambda: self._step_day(1))
+        self.btn_clear.clicked.connect(lambda: self._set_filter(None))
+        nl.addWidget(self.btn_prev)
+        nl.addWidget(self.btn_day, 1)
+        nl.addWidget(self.btn_next)
+        nl.addSpacing(6)
+        nl.addWidget(self.btn_clear)
+        vl.addWidget(self.filter_off)
+        vl.addWidget(self.filter_on)
         rule = QFrame()
         rule.setFixedHeight(1)
         rule.setStyleSheet(f"background: {LINE};")
         vl.addWidget(rule)
-        self.btn_prev = flat_button(G_PREV, tr("Earlier day with recordings"), 30)
-        self.btn_next = flat_button(G_NEXT, tr("Later day with recordings"), 30)
-        self.btn_cal = flat_button(G_CALENDAR, tr("Pick a day"), 30)
-        for b in (self.btn_prev, self.btn_next, self.btn_cal):
-            b.setFixedSize(44, 44)
-        self.day_label = QLabel("")
-        self.day_label.setFont(ui_font(13, QFont.Bold))
-        self.day_label.setWordWrap(True)            # a long Portuguese date of another year
-        self.day_label.setAlignment(Qt.AlignCenter)
-        self.day_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.btn_prev.clicked.connect(lambda: self._step_day(-1))
-        self.btn_next.clicked.connect(lambda: self._step_day(1))
-        self.btn_cal.clicked.connect(self._show_calendar)
-        nl.addWidget(self.btn_prev)
-        nl.addWidget(self.day_label, 1)
-        nl.addWidget(self.btn_next)
-        nl.addSpacing(4)
-        nl.addWidget(self.btn_cal)
-        self.day_nav.hide()                         # until a day is shown
+        self.filter_bar.hide()                      # until the card has been read
         self.picker = DayPicker(self)
-        self.picker.picked.connect(self.load_day)
+        self.picker.picked.connect(self._set_filter)
         self.picker.monthShown.connect(self._calendar_month)
-        return self.day_nav
+        self.picker.closed.connect(lambda: self.worker.cancel("count", running=False))
+        self._update_filter_bar()
+        return self.filter_bar
 
     # ------------------------------------------------------------------ build: recordings
     def _build_recordings(self) -> QWidget:
@@ -1321,9 +1539,17 @@ class RecordingsWindow(QDialog):
         self.dayline = DayLine()
         self.dayline.picked.connect(self._dayline_picked)
         self.dayline_row = QWidget()
-        dl = QHBoxLayout(self.dayline_row)
+        dv = QVBoxLayout(self.dayline_row)
+        dv.setContentsMargins(0, 0, 0, 0)
+        dv.setSpacing(2)
+        self.line_label = QLabel("")
+        self.line_label.setFont(ui_font(10.5, QFont.Bold))
+        self.line_label.setContentsMargins(DayLine.PAD, 0, 0, 0)
+        dv.addWidget(self.line_label)
+        dl = QHBoxLayout()
         dl.setContentsMargins(0, 0, 0, 0)
         dl.setSpacing(2)
+        dv.addLayout(dl)
         dl.addWidget(self.dayline, 1)
         self.btn_zoom_out = flat_button(G_ZOOM_OUT, tr("Zoom out (or scroll the mouse wheel on the line)"), 26)
         self.btn_zoom_in = flat_button(G_ZOOM_IN, tr("Zoom in (or scroll the mouse wheel on the line)"), 26)
@@ -1353,7 +1579,7 @@ class RecordingsWindow(QDialog):
         side, sl = panel()
         side.setFixedWidth(400)
         sl.setContentsMargins(14, 10, 10, 12)
-        sl.addWidget(self._build_day_nav())
+        sl.addWidget(self._build_filter_bar())
         head = QHBoxLayout()
         self.events_title = section(tr("Events"))
         head.addWidget(self.events_title)
@@ -1372,7 +1598,7 @@ class RecordingsWindow(QDialog):
         self.list.setMouseTracking(True)
         self.list.currentItemChanged.connect(self._list_current)
         self.list.itemSelectionChanged.connect(self._update_save_button)
-        self.list.verticalScrollBar().valueChanged.connect(lambda _v: self._want_thumbs())
+        self.list.verticalScrollBar().valueChanged.connect(self._list_scrolled)
         sl.addWidget(self.list, 1)
         self.empty = QWidget()
         el = QVBoxLayout(self.empty)
@@ -1660,19 +1886,20 @@ class RecordingsWindow(QDialog):
         if i != 0 and self.player.is_playing():
             self.player.set_pause(1)
 
-    # ================================================================== days
-    def _load_months(self, around: dt.date, back: int = 0, then_pick_latest: bool = False,
-                     then=None):
+    # ================================================================== months and days
+    @staticmethod
+    def _month_before(y: int, m: int) -> tuple[int, int]:
+        return (y, m - 1) if m > 1 else (y - 1, 12)
+
+    def _load_months(self, around: dt.date, back: int = 0, tag: dict | None = None) -> Job:
         months = []
         y, m = around.year, around.month
         for _ in range(back + 1):
             if (y, m) not in self.months:
                 months.append((y, m))
-            y, m = (y, m - 1) if m > 1 else (y - 1, 12)
-        if then_pick_latest:
-            self._set_list_message(tr("Reading the memory card…"), "", busy=True)
-        self.worker.submit("months", job_months(months), 1,
-                           tag={"pick_latest": then_pick_latest, "then": then, "asked": months})
+            y, m = self._month_before(y, m)
+        tag = dict(tag or {}, asked=months, gen=self.gen)
+        return self.worker.submit("months", job_months(months), 1, tag=tag)
 
     def _days_known(self) -> list[dt.date]:
         out = []
@@ -1680,83 +1907,257 @@ class RecordingsWindow(QDialog):
             out += [dt.date(y, m, d) for d in days]
         return sorted(out)
 
-    def _step_day(self, step: int):
-        if not self.day:
-            return
-        days = self._days_known()
-        if step < 0:
-            earlier = [d for d in days if d < self.day]
-            if earlier:
-                self.load_day(earlier[-1])
-                return
-            oldest = min(self.months) if self.months else (self.day.year, self.day.month)
-            y, m = oldest
-            y, m = (y, m - 1) if m > 1 else (y - 1, 12)
-            if y < 2015:
-                self.status.setText(tr("No earlier recordings on the card."))
-                return
-            self.status.setText(tr("Looking for earlier recordings…"))
-            self._load_months(dt.date(y, m, 1), back=2, then=("earlier", self.day))
-        else:
-            later = [d for d in days if d > self.day]
-            if later:
-                self.load_day(later[0])
-            elif self.day < dt.date.today():
-                self.load_day(dt.date.today())
+    def _floor(self) -> tuple[int, int] | None:
+        """The oldest month read with every month after it read too (the calendar can read
+        a month far back on its own, which says nothing about the months between)."""
+        today = dt.date.today()
+        y, m, last = today.year, today.month, None
+        while (y, m) in self.months:
+            last = (y, m)
+            y, m = self._month_before(y, m)
+        return last
 
-    def _update_day_buttons(self):
-        days = self._days_known()
-        self.btn_next.setEnabled(bool(self.day and (any(d > self.day for d in days)
-                                                    or self.day < dt.date.today())))
-        self.btn_prev.setEnabled(bool(self.day))
+    def _card_first(self) -> dt.date | None:
+        firsts = [p.first for p in (self.storage or []) if not p.pictures and p.first]
+        return min(firsts).date() if firsts else None
 
-    def _show_calendar(self):
-        if self.day:
-            self.picker.cal.setSelectedDate(QDate(self.day.year, self.day.month, self.day.day))
-            self.picker.cal.setCurrentPage(self.day.year, self.day.month)
-        self.picker.mark(self.months)
-        pos = self.btn_cal.mapToGlobal(self.btn_cal.rect().bottomRight())
-        self.picker.adjustSize()
-        self.picker.move(pos.x() - self.picker.width(), pos.y() + 4)
-        self.picker.show()
+    def _can_look_older(self) -> bool:
+        """Whether months before the ones read may still hold recordings."""
+        floor = self._floor()
+        if floor is None:
+            return True
+        if floor <= (2015, 1):
+            return False
+        first = self._card_first()
+        if first is not None:
+            return floor > (first.year, first.month)
+        empty, (y, m) = 0, floor          # without the card's date: stop after two empty years
+        while self.months.get((y, m)) == set():
+            empty += 1
+            y, m = (y, m + 1) if m < 12 else (y + 1, 1)
+        return empty < 24
 
-    def _calendar_month(self, y: int, m: int):
-        if (y, m) not in self.months:
-            self.worker.submit("months", job_months([(y, m)]), 2, tag={"asked": [(y, m)]})
-        else:
-            self.picker.mark(self.months)
+    def day_files(self, day: dt.date) -> list[xmeye.RecFile]:
+        clips, pictures = self.day_data.get(day, ([], []))
+        return clips if self.kind == "clips" else pictures
 
-    def load_day(self, day: dt.date):
-        self.day = day
-        self.day_label.setText(date_text(day))
-        for wdg in (self.day_nav, self.transport, self.dayline_row):
-            wdg.show()
+    # ------------------------------------------------------------------ the full list
+    def _start(self):
+        """Read the latest months, then fill the list from the newest day down."""
         if self.current is None:                    # clear an earlier "can't reach" message
             self._set_player_idle()
+        self._set_list_message(tr("Reading the memory card…"), "", busy=True)
+        self.stream_job = self._load_months(dt.date.today(), back=3, tag={"then": "stream"})
+
+    def _next_stream_day(self) -> dt.date | None:
+        floor = self._floor()
+        if floor is None:
+            return None
+        below = self.stream[-1] if self.stream else dt.date.today() + dt.timedelta(days=1)
+        days = [d for d in self._days_known() if d < below and (d.year, d.month) >= floor]
+        return days[-1] if days else None
+
+    def _stream_more(self):
+        """Add the next older day to the full list. The card is read one day at a time, as the
+        list is scrolled towards its end."""
+        if self.stream_job is not None or self.stream_end or self.stream_error or not self.months:
+            return
+        day = self._next_stream_day()
+        if day is not None:
+            if day in self.day_data:
+                self._stream_add(day)
+            else:
+                self.stream_job = self.worker.submit("day", job_day(day), 2,
+                                                     tag={"for": "stream", "gen": self.gen})
+            return
+        if self._can_look_older():
+            y, m = self._month_before(*self._floor())
+            self.stream_job = self._load_months(dt.date(y, m, 1), back=11, tag={"then": "stream"})
+        else:
+            self.stream_end = True
+            if self.filter_day is None:
+                self._update_footer()
+
+    def _stream_add(self, day: dt.date):
+        if day in self.stream:
+            return
+        self.stream.append(day)
+        if self.filter_day is None:
+            self._take_footer()
+            self._add_day_rows(day)
+            self._update_footer()
+            if self.line_day is None and self.rows:
+                self._sync_line_day()
+        QTimer.singleShot(0, lambda: self._maybe_more(True))
+
+    def _maybe_more(self, relayout: bool = False):
+        """Keep reading back while the list doesn't reach past the bottom of its view.
+        relayout: rows were just added, so measure the list again first."""
+        if self.filter_day is not None or self.stream_job is not None:
+            return
+        if self.rows and self.list.isVisible():
+            if relayout:
+                self.list.doItemsLayout()
+            sb = self.list.verticalScrollBar()
+            if sb.maximum() - sb.value() > self.list.viewport().height():
+                return
+        self._stream_more()
+
+    def _list_scrolled(self, _value: int):
+        self._want_thumbs()
+        self._maybe_more()
+        if self.current is None:
+            self._sync_line_day()
+
+    def _sync_line_day(self):
+        """With nothing playing, the day line shows the day at the top of the list."""
+        if self.filter_day is not None or not self.rows:
+            return
+        row = self.list.indexAt(self.list.viewport().rect().topLeft() + QPoint(4, 4)).row()
+        row = max(row, 0)
+        for r in range(row, self.list.count()):
+            it = self.list.item(r)
+            day = it.data(ROLE_HEADER)
+            f = it.data(ROLE_FILE)
+            if day is not None or f is not None:
+                day = day if day is not None else f.begin.date()
+                if day != self.line_day:
+                    self._show_line_day(day)
+                return
+
+    # ------------------------------------------------------------------ rows
+    def _add_day_rows(self, day: dt.date, header: bool = True):
+        files = self.day_files(day)
+        if not files:
+            return
+        if header:
+            it = QListWidgetItem()
+            it.setData(ROLE_HEADER, day)
+            it.setData(Qt.AccessibleTextRole, date_text(day, year=True))
+            it.setFlags(Qt.NoItemFlags)
+            self.list.addItem(it)
+        for f in reversed(files):                   # newest first
+            it = QListWidgetItem()
+            it.setData(ROLE_FILE, f)
+            it.setData(Qt.AccessibleTextRole, f"{f.begin:%H:%M:%S}, {span_text(f.begin.date(), f.begin.date())}, "
+                                              f"{tr(EVENT_WORDS.get(f.event, 'Recording'))}")
+            self.rows[f.key] = self.list.count()
+            self.list.addItem(it)
+
+    def _take_footer(self):
+        if self.footer is not None:
+            self.list.takeItem(self.list.row(self.footer))
+            self.footer = None
+
+    def _update_footer(self):
+        """The last row of the full list: reading earlier days, the end of the card, or a
+        failure to click. With no rows yet, the message in place of the list says it instead."""
+        self._take_footer()
+        if self.filter_day is not None:
+            return
+        if not self.rows:
+            if self.stream_error:
+                title, text = self.stream_error
+                self._set_list_message(title, text, retry=True)
+            elif self.stream_end:
+                self._set_list_message(tr("No clips on the memory card.") if self.kind == "clips"
+                                       else tr("No pictures on the memory card."), "")
+            else:
+                self._set_list_message(tr("Reading the memory card…"), "", busy=True)
+            return
+        if self.stream_error:
+            foot = (self.stream_error[0], True)
+        elif self.stream_end:
+            foot = (tr("That's everything on the memory card."), False)
+        else:
+            foot = (tr("Reading earlier days…"), False)
+        it = QListWidgetItem()
+        it.setData(ROLE_FOOTER, foot)
+        it.setData(Qt.AccessibleTextRole, foot[0])
+        it.setFlags(Qt.NoItemFlags)
+        self.list.addItem(it)
+        if foot[1]:
+            self.list.setItemWidget(it, self._retry_row(foot[0]))
+        self.footer = it
+        self._set_list_message("", "")
+
+    def _retry_row(self, title: str) -> QWidget:
+        """The list's last row when reading the next day failed: what happened, and Try again."""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(4, 14, 4, 12)
+        lay.setSpacing(10)
+        lab = QLabel(title)
+        lab.setFont(ui_font(11.5, QFont.Bold))
+        lab.setWordWrap(True)
+        b = QPushButton("  " + tr("Try again"))
+        b.setIcon(glyph_icon(G_REFRESH, TEXT))
+        b.setIconSize(QSize(20, 20))
+        b.setMinimumHeight(46)
+        b.clicked.connect(self._retry)
+        lay.addWidget(lab)
+        lay.addWidget(b, 0, Qt.AlignLeft)
+        lay.addStretch(1)
+        return w
+
+    def _fill(self):
+        """Rebuild the list: every day read so far, or the one day filtered to."""
         self.worker.cancel("thumb")
         self.thumb_jobs.clear()
-        self.videos, self.pictures = [], []
+        self.list.blockSignals(True)
         self.list.clear()
-        self.dayline.set_items([], day == dt.date.today(), reset_view=True)
-        self._set_list_message(tr("Reading the memory card…"), "", busy=True)
-        self.worker.cancel("day")
-        self.worker.submit("day", job_day(day), 1)
-        self._update_day_buttons()
-
-    def _retry(self):
-        if self.day:
-            self.load_day(self.day)
+        self.rows.clear()
+        self.footer = None
+        if self.filter_day is not None:
+            self._add_day_rows(self.filter_day, header=False)
         else:
-            self.months.clear()
-            self._load_months(dt.date.today(), back=3, then_pick_latest=True)
+            for day in self.stream:
+                self._add_day_rows(day)
+        self.list.blockSignals(False)
+        self._update_title()
+        if self.filter_day is not None:
+            self._update_filtered_message()
+        else:
+            self._update_footer()
+        if self.current is not None and self.current.key in self.rows:
+            self._select_file(self.current, play=False)
+        else:
+            self.list.scrollToTop()
+            if self.filter_day is not None:
+                self._show_line_day(self.filter_day)
+            elif self.current is not None:
+                self._show_line_day(self.current.begin.date())
+            else:
+                self.line_day = None
+                QTimer.singleShot(0, self._sync_line_day)
+        QTimer.singleShot(0, self._want_thumbs)
+        QTimer.singleShot(0, lambda: self._maybe_more(True))
+        self._update_save_button()
 
-    # ================================================================== list
-    def _files(self) -> list[xmeye.RecFile]:
-        return self.videos if self.kind == "clips" else self.pictures
+    def _update_title(self):
+        title = tr("Events").upper()
+        if self.filter_day is not None and self.filter_day in self.day_data:
+            title += f"  ·  {count_text(len(self.day_files(self.filter_day)), self.kind).upper()}"
+        self.events_title.setText(title)
+
+    def _update_filtered_message(self):
+        day = self.filter_day
+        if self.filter_error:
+            title, text = self.filter_error
+            self._set_list_message(title, text, retry=True)
+        elif day not in self.day_data:
+            self._set_list_message(tr("Reading the memory card…"), "", busy=True)
+        elif not self.day_files(day):
+            self._set_list_message(tr("No clips on this day.") if self.kind == "clips"
+                                   else tr("No pictures on this day."),
+                                   tr("The shaded days in the calendar have recordings."))
+        else:
+            self._set_list_message("", "")
 
     def _kind_changed(self):
         self.kind = self.kind_choice.value()
         self._fill()
+        self._mark_calendar()
 
     def _set_list_message(self, title: str, text: str, busy: bool = False, retry: bool = False):
         self.list.setVisible(not title)
@@ -1766,61 +2167,156 @@ class RecordingsWindow(QDialog):
         self.empty_text.setVisible(bool(text))
         self.btn_retry.setVisible(retry)
 
-    def _fill(self):
-        files = self._files()
-        self.list.blockSignals(True)
-        self.list.clear()
-        for i, f in reversed(list(enumerate(files))):           # newest first
-            it = QListWidgetItem()
-            it.setData(ROLE_FILE, f)
-            it.setData(Qt.AccessibleTextRole, f"{f.begin:%H:%M:%S}, {span_text(f.begin.date(), f.begin.date())}, "
-                                              f"{tr(EVENT_WORDS.get(f.event, 'Recording'))}")
-            self.list.addItem(it)
-        self.list.blockSignals(False)
-        kinds = tr("{n} clips", n=len(self.videos)) if self.kind == "clips" else \
-            tr("{n} pictures", n=len(self.pictures))
-        self.events_title.setText(f"{tr('Events').upper()}  ·  {kinds.upper()}")
-        items = [((f.begin - dt.datetime.combine(f.begin.date(), dt.time())).total_seconds(),
-                  (f.end - dt.datetime.combine(f.begin.date(), dt.time())).total_seconds(),
-                  f"{f.begin:%H:%M:%S} · " + (tr("Picture") if f.is_picture else
-                                               tr(EVENT_WORDS.get(f.event, "Recording"))))
-                 for f in files]
-        self.dayline.set_items(items, self.day == dt.date.today())
-        if not files:
-            word = tr("No clips on this day.") if self.kind == "clips" else tr("No pictures on this day.")
-            self._set_list_message(word, tr("Days with recordings are marked in the calendar "
-                                            "(the button above)."))
+    def _retry(self):
+        if not self.months:
+            self._start()
+        elif self.filter_day is not None:
+            self._set_filter(self.filter_day)
         else:
-            self._set_list_message("", "")
-            if self.current in files:
-                self._select_file(self.current, play=False)
-            QTimer.singleShot(0, self._want_thumbs)
-        self._update_save_button()
+            self.stream_error = None
+            if self.current is None:
+                self._set_player_idle()
+            self._update_footer()
+            self._stream_more()
 
+    # ------------------------------------------------------------------ the day filter
+    def _set_filter(self, day: dt.date | None):
+        self.filter_day = day
+        self.filter_error = None
+        self._update_filter_bar()
+        if day is not None and day not in self.day_data:
+            self.worker.submit("day", job_day(day), 1, tag={"for": "filter", "day": day, "gen": self.gen})
+        self._fill()
+
+    def _update_filter_bar(self):
+        on = self.filter_day is not None
+        self.filter_off.setVisible(not on)
+        self.filter_on.setVisible(on)
+        if not on:
+            return
+        self.btn_day.setText("  " + day_text(self.filter_day))
+        self.btn_day.setAccessibleName(tr("Filtered to {date}. Pick another day",
+                                          date=date_text(self.filter_day, year=True)))
+        days = self._days_known()
+        self.btn_next.setEnabled(any(d > self.filter_day for d in days)
+                                 or self.filter_day < dt.date.today())
+
+    def _step_day(self, step: int):
+        day = self.filter_day
+        if day is None:
+            return
+        if step > 0:
+            later = [d for d in self._days_known() if d > day]
+            if later:
+                self._set_filter(later[0])
+            elif day < dt.date.today():
+                self._set_filter(dt.date.today())
+            return
+        # back through the months already read, from the day shown; past them, read more
+        y, m, walked = day.year, day.month, 0
+        while (y, m) in self.months:
+            found = [n for n in self.months[(y, m)] if dt.date(y, m, n) < day]
+            if found:
+                self.status.setText("")
+                self._set_filter(dt.date(y, m, max(found)))
+                return
+            walked += 1
+            y, m = self._month_before(y, m)
+        first = self._card_first()
+        if (y, m) < (2015, 1) or (first is not None and (y, m) < (first.year, first.month)) \
+                or (first is None and walked >= 24):
+            self.status.setText(tr("No earlier recordings on the card."))
+            return
+        self.status.setText(tr("Looking for earlier recordings…"))
+        self._load_months(dt.date(y, m, 1), back=11, tag={"then": ("earlier", day)})
+
+    # ------------------------------------------------------------------ the calendar
+    def _show_calendar(self):
+        cal = self.picker.cal
+        target = self.filter_day or (self.stream[0] if self.stream else dt.date.today())
+        cal.chosen = self.filter_day
+        cal.blockSignals(True)
+        cal.setSelectedDate(QDate(target.year, target.month, target.day))
+        cal.setCurrentPage(target.year, target.month)
+        cal.blockSignals(False)
+        self._mark_calendar()
+        self.picker.adjustSize()
+        pos = self.filter_bar.mapToGlobal(self.filter_bar.rect().topLeft())
+        anchor = self.btn_day if self.filter_day is not None else self.btn_filter
+        self.picker.move(pos.x(), anchor.mapToGlobal(anchor.rect().bottomLeft()).y() + 4)
+        self.picker.show()
+        self._calendar_month(target.year, target.month)
+
+    def _calendar_month(self, y: int, m: int):
+        """The calendar shows this month: read which days have recordings, then count them."""
+        if (y, m) not in self.months:
+            self._load_months(dt.date(y, m, 1), tag={"then": ("count", y, m)})
+        else:
+            self._count_month(y, m)
+        self._mark_calendar()
+
+    def _count_month(self, y: int, m: int):
+        """Read each day of the month on show (newest first) so its square can be shaded.
+        What is read also fills the list faster later."""
+        self.worker.cancel("count", running=False)
+        self.count_jobs = {d: j for d, j in self.count_jobs.items() if not j.cancelled.is_set()}
+        for n in sorted(self.months.get((y, m), ()), reverse=True):
+            day = dt.date(y, m, n)
+            if day not in self.day_data and day not in self.count_jobs:
+                self.count_jobs[day] = self.worker.submit("count", job_day(day), 6,
+                                                          tag={"day": day, "gen": self.gen})
+        self._mark_calendar()
+
+    def _mark_calendar(self):
+        if not self.picker.isVisible():
+            return
+        y, m = self.picker.cal.yearShown(), self.picker.cal.monthShown()
+        counts = {d: len(c if self.kind == "clips" else p) for d, (c, p) in self.day_data.items()}
+        counting = any(d.year == y and d.month == m for d in self.count_jobs)
+        self.picker.set_data(self.months, counts, self.kind, counting)
+
+    # ------------------------------------------------------------------ selection and day line
     def _row_of(self, f: xmeye.RecFile) -> int:
-        files = self._files()
-        return len(files) - 1 - files.index(f) if f in files else -1
+        return self.rows.get(f.key, -1)
 
     def _select_file(self, f: xmeye.RecFile, play: bool = True):
         row = self._row_of(f)
-        if row < 0:
-            return
-        self.list.blockSignals(True)
-        self.list.setCurrentRow(row)
-        self.list.blockSignals(False)
-        self.list.scrollToItem(self.list.item(row))
-        self.dayline.set_selected(self._files().index(f))
+        if row >= 0:
+            self.list.blockSignals(True)
+            self.list.setCurrentRow(row)
+            self.list.blockSignals(False)
+            self.list.scrollToItem(self.list.item(row))
+        self._show_line_day(f.begin.date(), f)
         self._update_save_button()
         if play:
             self.open_file(f)
 
     def _list_current(self, cur, _prev):
-        if cur is None:
+        f = cur.data(ROLE_FILE) if cur is not None else None
+        if f is None:
             return
-        f = cur.data(ROLE_FILE)
-        self.dayline.set_selected(self._files().index(f))
+        self._show_line_day(f.begin.date(), f)
         if f != self.current:
             self.open_file(f)
+
+    def _show_line_day(self, day: dt.date | None, selected: xmeye.RecFile | None = None):
+        """Put a day's events on the day line: the day of the event playing, the day filtered
+        to, or the day at the top of the list."""
+        files = self.day_files(day) if day else []
+        changed = day != self.line_day
+        self.line_day = day
+        self.line_label.setText(date_text(day) if day else "")
+        start = dt.datetime.combine(day, dt.time()) if day else None
+        items = [((f.begin - start).total_seconds(), (f.end - start).total_seconds(),
+                  f"{f.begin:%H:%M:%S} · " + (tr("Picture") if f.is_picture else
+                                               tr(EVENT_WORDS.get(f.event, "Recording"))))
+                 for f in files]
+        self.dayline.set_items(items, day == dt.date.today(), reset_view=changed)
+        sel = selected or self.current
+        if sel is not None and sel in files:
+            self.dayline.set_selected(files.index(sel))
+        for wdg in (self.transport, self.dayline_row):
+            wdg.setVisible(day is not None)
 
     def _update_zoom_buttons(self):
         self.btn_zoom_out.setEnabled(self.dayline.zoomed)
@@ -1828,7 +2324,7 @@ class RecordingsWindow(QDialog):
         self.btn_zoom_in.setEnabled(self.dayline.can_zoom_in())
 
     def _dayline_picked(self, i: int):
-        files = self._files()
+        files = self.day_files(self.line_day) if self.line_day else []
         if 0 <= i < len(files):
             self.list.clearSelection()
             self._select_file(files[i])
@@ -1838,7 +2334,8 @@ class RecordingsWindow(QDialog):
         if f.is_picture:
             return f
         lo, hi = f.begin - dt.timedelta(seconds=3), f.end
-        return next((p for p in self.pictures if lo <= p.begin <= hi), None)
+        pictures = self.day_data.get(f.begin.date(), ([], []))[1]
+        return next((p for p in pictures if lo <= p.begin <= hi), None)
 
     def thumb_for(self, f: xmeye.RecFile) -> QPixmap | None:
         pic = self._picture_for(f)
@@ -1867,6 +2364,8 @@ class RecordingsWindow(QDialog):
             bottom = self.list.count() - 1
         for row in range(top, min(bottom + 3, self.list.count())):
             f = self.list.item(row).data(ROLE_FILE)
+            if f is None:                           # a day's heading or the last row
+                continue
             pic = self._picture_for(f)
             if pic is None or pic.key in self.thumbs or pic.key in self.thumb_jobs \
                     or pic.key in self.thumb_failed:
@@ -1915,13 +2414,14 @@ class RecordingsWindow(QDialog):
         self.opened = None
         self.warn.hide()
         cause = tr("Picture") if f.is_picture else tr(EVENT_WORDS.get(f.event, "Recording"))
+        when = date_text(f.begin.date())
         if f.is_picture:
             self.cap_title.setText(f"{cause}, {f.begin:%H:%M:%S}")
-            self.cap_detail.setText(size_text(f.size))
+            self.cap_detail.setText(f"{when} · {size_text(f.size)}")
         else:
             self.cap_title.setText(tr("{cause}, {start} to {end}", cause=cause,
                                       start=f"{f.begin:%H:%M:%S}", end=f"{f.end:%H:%M:%S}"))
-            self.cap_detail.setText(f"{duration_text(f.seconds)} · {size_text(f.size)}")
+            self.cap_detail.setText(f"{when} · {duration_text(f.seconds)} · {size_text(f.size)}")
         self.view.setCurrentWidget(self.surface)
         cached = self.is_copied(f)
         self.surface.set_message(tr("Opening…") if cached else tr("Copying from the camera…"),
@@ -2033,7 +2533,8 @@ class RecordingsWindow(QDialog):
 
     # ================================================================== saving copies
     def _selected_files(self) -> list[xmeye.RecFile]:
-        files = [it.data(ROLE_FILE) for it in self.list.selectedItems()]
+        files = [it.data(ROLE_FILE) for it in self.list.selectedItems()
+                 if it.data(ROLE_FILE) is not None]
         if not files and self.current:
             files = [self.current]
         return sorted(files, key=lambda f: f.begin)
@@ -2253,10 +2754,15 @@ class RecordingsWindow(QDialog):
             self.status.setText(tr("Saving… {pct} %", pct=int(frac * 100)))
 
     def _on_done(self, job: Job, result):
+        if job.kind == "count" and self.count_jobs.get((job.tag or {}).get("day")) is job:
+            self.count_jobs.pop(job.tag["day"])
         if isinstance(result, xmeye.Cancelled):
             if job is self.export_job:
                 self.export_job = None
                 self._update_save_button()
+            if job is self.stream_job:
+                self.stream_job = None
+            self._mark_calendar()
             return
         handler = getattr(self, f"_done_{job.kind}", None)
         if handler:
@@ -2264,47 +2770,74 @@ class RecordingsWindow(QDialog):
 
     def _done_months(self, job: Job, result):
         tag = job.tag or {}
-        if isinstance(result, Exception):
-            if tag.get("pick_latest") or tag.get("then"):
-                title, text = friendly_error(result)
-                self._set_list_message(title, "", retry=True)
-                self.view.setCurrentWidget(self.surface)
-                self.surface.set_message(title, text)   # the empty frame is where messages go
+        if tag.get("gen") != self.gen:
             return
-        self.months.update(result)
-        if self.picker.isVisible():
-            self.picker.mark(self.months)
-        if tag.get("pick_latest"):
-            days = self._days_known()
-            self.load_day(days[-1] if days else dt.date.today())
+        if job is self.stream_job:
+            self.stream_job = None
         then = tag.get("then")
-        if then and then[0] == "earlier":
-            earlier = [d for d in self._days_known() if d < then[1]]
-            if earlier:
-                self.status.setText("")
-                self.load_day(earlier[-1])
-            else:
-                self.status.setText(tr("No earlier recordings on the card."))
-        self._update_day_buttons()
-
-    def _done_day(self, job: Job, result):
         if isinstance(result, Exception):
             title, text = friendly_error(result)
-            if self.current is None:                # nothing playing: say it in the frame
+            if then == "stream" and not self.months:    # couldn't read the card at all
                 self._set_list_message(title, "", retry=True)
-                self.surface.set_message(title, text)
-            else:
-                self._set_list_message(title, text, retry=True)
+                if self.current is None:            # the empty frame is where messages go
+                    self.view.setCurrentWidget(self.surface)
+                    self.surface.set_message(title, text)
+            elif then == "stream":
+                self.stream_error = (title, text)
+                if self.filter_day is None:
+                    self._update_footer()
+            elif then:
+                self.status.setText(f"{title} {text}")
             return
-        day, videos, pictures = result
-        if day != self.day:
+        self.months.update(result)
+        self.filter_bar.show()
+        if then == "stream":
+            self._stream_more()
+        elif then and then[0] == "earlier":
+            if self.filter_day == then[1]:          # still on that day: try again, further back
+                self._step_day(-1)
+        elif then and then[0] == "count":
+            cal = self.picker.cal
+            if self.picker.isVisible() and (cal.yearShown(), cal.monthShown()) == then[1:]:
+                self._count_month(*then[1:])
+        self._update_filter_bar()
+        self._mark_calendar()
+
+    def _done_day(self, job: Job, result):
+        tag = job.tag or {}
+        if tag.get("gen") != self.gen:
             return
-        self.videos, self.pictures = videos, pictures
-        if self.kind == "clips" and not videos and pictures:
-            self.kind_choice.set_value("pictures")
-            self.kind = "pictures"
-        self._fill()
+        why = tag.get("for")
+        if job is self.stream_job:
+            self.stream_job = None
+        if isinstance(result, Exception):
+            title, text = friendly_error(result)
+            if why == "stream":
+                self.stream_error = (title, text)
+                if self.filter_day is None:
+                    self._update_footer()
+                    if not self.rows and self.current is None:
+                        self.surface.set_message(title, text)
+            elif why == "filter" and self.filter_day == tag.get("day"):
+                self.filter_error = (title, text)
+                self._update_filtered_message()
+            return
+        self._store_day(result)
+        day = result[0]
+        if why == "stream":
+            self._stream_add(day)
+        elif why == "filter" and day == self.filter_day:
+            self._fill()
         self.status.setText("")
+
+    def _done_count(self, job: Job, result):
+        if (job.tag or {}).get("gen") == self.gen and not isinstance(result, Exception):
+            self._store_day(result)
+
+    def _store_day(self, result):
+        day, clips, pictures = result
+        self.day_data[day] = (clips, pictures)
+        self._mark_calendar()
 
     def _done_open(self, job: Job, result):
         if job is self.open_job:
@@ -2387,9 +2920,21 @@ class RecordingsWindow(QDialog):
         self.status.setText(tr("The memory card was erased."))
         self.older.clear()
         self._show_card(result)
+        self.gen += 1                       # answers still on their way describe the old card
+        self.worker.cancel("count", running=False)
         self.months.clear()
+        self.day_data.clear()
+        self.stream.clear()
+        self.count_jobs.clear()
+        self.stream_job = None
+        self.stream_end = False
+        self.stream_error = self.filter_error = None
+        self.filter_day = None
+        self._update_filter_bar()
         self._set_player_idle()
-        self._load_months(dt.date.today(), back=0, then_pick_latest=True)
+        self._fill()
+        self._show_line_day(None)
+        self._start()
 
     # ================================================================== close
     def done(self, r):

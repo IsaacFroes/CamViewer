@@ -171,6 +171,14 @@ components:
     size: "11px"
   day-line-point-selected:
     backgroundColor: "{colors.amber}"
+  calendar-day:
+    backgroundColor: "{colors.mat}"
+    textColor: "{colors.ink-soft}"
+    rounded: "4px"
+  calendar-day-busiest:
+    backgroundColor: "{colors.walnut}"
+    textColor: "{colors.mat}"
+    rounded: "4px"
 ---
 
 # Design System: CamViewer
@@ -309,22 +317,22 @@ Drawn, never a font glyph: **solid** disc = Live, **half** (filled left half ins
 
 ### Recordings window
 A window per camera (default 1240 × 800, minimum 1000 × 660), margins 20 / 16 / 20 / 10. Top bar: the camera's name card, then the segmented switch Recordings / Recording settings / Memory card. Everything below sits on the wall in **panels**: alcove fill, 10px radius, 18–20px padding, 18px apart; inside a panel a label sits 6px above its control and groups are 16px apart.
-- **Recordings:** the walnut-framed player (5px frame, hanging shadow) fills the left; under it the caption (700 cause and times, dim size), the transport row (flat play and sound, seek, time, amber Save a copy) and the day line. A 400px events panel on the right: day navigator (previous, date, next, calendar) over a pencil rule, then EVENTS · count with a Clips / Pictures switch, then the event cards. Messages (choose an event, copying, can't reach the camera) go inside the empty frame, as on the wall; the transport and day line stay hidden until there is a day to show.
+- **Recordings:** the walnut-framed player (5px frame, hanging shadow) fills the left; under it the caption (700 cause and times, dim size), the transport row (flat play and sound, seek, time, amber Save a copy) and the day line. A 400px events panel on the right: an outlined "Filter by day" button over a pencil rule, then EVENTS with a Clips / Pictures switch, then one continuous list of event cards, newest first across days, each day under its own heading. The card is read one day at a time as the list nears its end; the last row says "Reading earlier days…", "That's everything on the memory card." (both dim, centred), or, after a failure, names it in 700 above an outlined Try again. Filtering is optional: with a day chosen the button row becomes flat earlier day, the date as an outlined button with the calendar glyph (opens the calendar again), flat later day and a flat ✕ that goes back to every day; the arrows and ✕ take keyboard focus (amber ring), EVENTS gains its count, and the day's cards show without a heading. Messages (choose an event, copying, can't reach the camera) go inside the empty frame, as on the wall; the transport and day line stay hidden until there is a day to show.
 - **Recording settings:** panels in two independent columns from 1160px wide, one column below that; a footer with the state sentence, Undo changes and amber Save to camera.
 - **Memory card:** a status panel (headline "120 GB card, full", usage bar in mat on pencil line, facts in body text, a worn-card note with a warning glyph) beside a 380px Erase panel holding the only Danger button, which asks for the camera's password again.
 
 ### Event card
-A mat card (78px, 3px corners) per recording, newest first: the camera's own motion picture as a 96 × 54 thumbnail, the time in 700, then the date ("23 December 2026") and "Movement · 21 s" in faded ink, the size at the right, "on this PC" once copied. Selected = amber fill with ink text.
+A mat card (78px, 3px corners) per recording, newest first, under a **day heading**: the date in the label-section style (9pt 700 dim capitals, 2px tracking) with the day's count at the right ("6 CLIPS", "1 CLIP"), 16px above and 6px below, so each day reads as a group. The card shows the camera's own motion picture as a 96 × 54 thumbnail, the time in 700, then the date ("23 December 2026") and "Movement · 21 s" in faded ink, the size at the right, "on this PC" once copied. Selected = amber fill with ink text.
 
 ### Day line
-A 24-hour alcove track (30px, 8px radius) with a tick every hour and a dim label every 3 hours; each recording is an 11px mat point (a bar when long enough to show its length). Points closer than 14px drop into a second lane, so each stays a target of its own. Selected point is amber, ringed in wall; hover is fresh paper; today shows a dashed dim "now" line. Left / Right step through the points.
+A 24-hour alcove track (30px, 8px radius) with a tick every hour and a dim label every 3 hours; each recording is an 11px mat point (a bar when long enough to show its length). Points closer than 14px drop into a second lane, so each stays a target of its own. Selected point is amber, ringed in wall; hover is fresh paper; today shows a dashed dim "now" line. Left / Right step through the points. Its date sits above the track in 700 body text, aligned with the track's start: the day of the event playing, the day filtered to, or, with nothing playing, the day at the top of the list (it follows the scroll).
 It zooms from the whole day down to two minutes: mouse wheel around the pointer, + / - keys, or the flat zoom-out, zoom-in and "24 h" buttons at its right; drag (or scroll sideways) to move along the day, double-click an empty spot for the whole day. Labels pick the finest step that keeps them about 70px apart (3 h down to 5 s, with seconds below a minute).
 
 ### Check row
 For on/off settings, not a lone segment: a drawn 22px box (2px pencil line; checked = mat fill with an ink tick), the label 34px in, its dim hint indented under the label. The whole row is the target; keyboard focus draws an amber ring around the box.
 
 ### Seek slider and calendar
-The seek groove is pencil line with a dim filled part and a mat handle (no amber). The day picker is a mat popup calendar in the app's language: days with recordings bold and underlined in ink, other days faded ink, future days pale, the shown day amber; weekends are not coloured.
+The seek groove is pencil line with a dim filled part and a mat handle (no amber). The day picker is a mat popup calendar in the app's language that filters the list. Each day is a 4px-rounded square shaded by how many events it holds, against the busiest day of that month: five steps of walnut soaking into the mat (16, 34, 52, 76, 100%), numbers in ink or mat, whichever reads better. Walnut, not amber: amount is not selection. The chosen day keeps its shade and gets a 2.5px amber ring. Days the camera lists but not yet counted are bold and underlined in ink (with "Counting…" under the calendar); days without events are faded ink, future days pale; weekends are not coloured. Under it, on the alcove: "Fewer", the five swatches, "More clips" / "More pictures" (the shading follows the Clips / Pictures switch).
 
 ### Empty state
 Centred: a large drawn empty frame (200 × 150), "No cameras yet" in title size, a dim two-line explanation, then amber Scan network and outlined Add by IP address side by side (190 × 46px each).

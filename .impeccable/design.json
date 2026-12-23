@@ -499,7 +499,7 @@
       "name": "Event Card",
       "kind": "card",
       "refersTo": "event-card",
-      "description": "One recording in the Recordings list: the camera's motion picture, time, cause and length, size. Selected lights amber together with its day-line point.",
+      "description": "One recording in the Recordings list, grouped under its day's heading (dim capitals, count at the right): the camera's motion picture, time, date, cause and length, size. Selected lights amber together with its day-line point.",
       "html": "<div class=\"ds-event\"><div class=\"ds-event-thumb\"></div><div class=\"ds-event-text\"><b>20:57:03</b><span>Movement · 21 s</span></div><span class=\"ds-event-size\">1.3 MB</span></div>",
       "css": ".ds-event{font-family:'Libre Franklin','Segoe UI',sans-serif;display:flex;align-items:center;gap:12px;width:360px;height:72px;padding:0 8px;background:#F4F1EA;color:#1E2220;border-radius:3px;box-sizing:border-box}.ds-event-thumb{width:96px;height:54px;background:#1A1D19;flex:none}.ds-event-text{display:flex;flex-direction:column;flex:1}.ds-event-text b{font-size:17px;font-weight:700}.ds-event-text span,.ds-event-size{font-size:13px;color:#575C55}"
     },
@@ -518,6 +518,14 @@
       "description": "A 24-hour track; each recording is a mat point, the selected one amber. Close points split into two lanes.",
       "html": "<div class=\"ds-dayline\"><i style=\"left:30%\"></i><i style=\"left:31%;top:22px\"></i><i class=\"on\" style=\"left:52%\"></i><i style=\"left:87%\"></i></div>",
       "css": ".ds-dayline{position:relative;width:560px;height:30px;background:#2C302A;border-radius:8px}.ds-dayline i{position:absolute;top:9.5px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:#F4F1EA}.ds-dayline i.on{width:16px;height:16px;top:7px;margin-left:-8px;background:#D9822B;box-shadow:0 0 0 2px #3A3F38}"
+    },
+    {
+      "name": "Calendar Day Shading",
+      "kind": "calendar",
+      "refersTo": "calendar-day",
+      "description": "The day filter's calendar: each day's square takes more walnut the more events it holds (five steps against the month's busiest day); the chosen day is ringed in amber; a legend sits underneath.",
+      "html": "<div class=\"ds-cal\"><span>1</span><span class=\"h1\">2</span><span class=\"h3\">3</span><span class=\"h5\">4</span><span class=\"h2 on\">5</span><span class=\"h4\">6</span><span>7</span></div>",
+      "css": ".ds-cal{font-family:'Libre Franklin','Segoe UI',sans-serif;display:flex;gap:8px;padding:10px;background:#F4F1EA;width:max-content}.ds-cal span{width:34px;height:34px;display:grid;place-content:center;border-radius:4px;color:#575C55;font-size:14px}.ds-cal .h1{background:#DED6CD;color:#1E2220;font-weight:900}.ds-cal .h2{background:#C5B8AC;color:#1E2220;font-weight:900}.ds-cal .h3{background:#AD9A8B;color:#1E2220;font-weight:900}.ds-cal .h4{background:#8C725F;color:#F4F1EA;font-weight:900}.ds-cal .h5{background:#6B4A33;color:#F4F1EA;font-weight:900}.ds-cal .on{outline:2.5px solid #D9822B;outline-offset:1.5px}"
     }
   ],
   "narrative": {

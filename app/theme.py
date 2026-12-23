@@ -74,6 +74,7 @@ G_PICTURE = "\ue8b9"
 G_LOCK = "\ue72e"
 G_ZOOM_IN = "\ue8a3"
 G_ZOOM_OUT = "\ue71f"
+G_CLOSE = "\ue711"
 
 _icon_family = None
 
@@ -256,6 +257,7 @@ QPushButton#Danger {{ background: #A8392F; border-color: #A8392F; color: white; 
 QPushButton#Flat, QToolButton#Flat {{ background: transparent; border: none; padding: 6px; border-radius: 8px; color: {DIM}; font-weight: 600; }}
 QPushButton#Flat:hover, QToolButton#Flat:hover {{ background: {WALL_LIGHT}; color: {TEXT}; }}
 QToolButton#Flat:disabled {{ background: transparent; color: #6E7569; }}
+QToolButton#Flat:focus {{ border: 2px solid {AMBER}; padding: 4px; }}
 QPushButton#Seg {{ background: transparent; border: 2px solid {LINE}; border-radius: 8px; padding: 6px 13px; color: {DIM}; }}
 QPushButton#Seg:hover {{ color: {TEXT}; border-color: #7A8274; }}
 QPushButton#Seg:checked {{ background: {MAT}; border-color: {MAT}; color: {INK}; }}

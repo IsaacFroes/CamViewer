@@ -82,7 +82,7 @@ Cameras with a memory card keep recordings on it. For **XMEye / iCSee** cameras,
 
 <img src="docs/images/recordings.jpg" alt="The Recordings window: a clip playing in a wooden frame, a 24-hour line with a dot for each event, and the day's events listed on the right with a picture of each" width="100%">
 
-- **Recordings:** each day's events are listed newest first, with their time and date and the picture the camera took of the moment. Every event is also a dot on the 24-hour line under the video; scroll the mouse wheel on the line to zoom in, down to the second. Click a card or a dot to play it. The calendar marks the days that have recordings.
+- **Recordings:** every event on the memory card is in one list, newest first, with a heading for each day, its time and date and the picture the camera took of the moment; scroll down to go further back. Every event of the day is also a dot on the 24-hour line under the video; scroll the mouse wheel on the line to zoom in, down to the second. Click a card or a dot to play it. To see a single day, use **Filter by day**: the calendar shades each day darker the more events it holds.
 - **Save a copy** turns a clip into an MP4 that plays anywhere. Select several to save them all at once.
 - **Recording settings:** record all the time, only when something moves, or never; every day or only at certain hours; how sensitive, only for people, and how many seconds to keep before and after.
 - **Memory card:** how full it is and which dates it holds. These cameras can't delete single recordings, so **Erase memory card** wipes everything, after you type the camera's password again.

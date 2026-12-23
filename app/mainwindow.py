@@ -206,7 +206,14 @@ class MainWindow(QMainWindow):
                 pass
         else:
             self.resize(1280, 780)
+        # start on the camera opened last; set before the first layout, so the other cameras'
+        # streams aren't started only to be stopped again
+        last = s.get("last_camera")
+        if last and self.store.get(last):
+            self.wall.focus_id = last
         self.refresh()
+        if self.wall.focus_id:
+            self._select(self.wall.focus_id)
         QTimer.singleShot(500, self._check_reachability)
 
     # ================================================================== build
@@ -469,6 +476,9 @@ class MainWindow(QMainWindow):
         self.btn_back.setVisible(bool(focus))
         self.layout_seg.setVisible(has and not focus)
         if focus:
+            if focus != self.store.settings.get("last_camera"):
+                self.store.settings["last_camera"] = focus      # the next start opens this one
+                self.store.save()
             cam = self.store.get(focus)
             self.title.setText(cam.name if cam else "")
             self.subtitle.setText(tr(STATUS_TEXT.get(self._status(focus), "")))
