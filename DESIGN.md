@@ -65,6 +65,7 @@ rounded:
   input: "8px"
   segment: "8px"
   button: "9px"
+  panel: "10px"
 spacing:
   xs: "6px"
   sm: "10px"
@@ -146,6 +147,30 @@ components:
   menu-item-selected:
     backgroundColor: "{colors.amber}"
     textColor: "{colors.ink}"
+  panel:
+    backgroundColor: "{colors.alcove}"
+    rounded: "{rounded.panel}"
+    padding: "18px 20px 20px"
+  event-card:
+    backgroundColor: "{colors.mat}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    height: "78px"
+  event-card-selected:
+    backgroundColor: "{colors.amber}"
+    textColor: "{colors.ink}"
+  check-row:
+    backgroundColor: "transparent"
+    textColor: "{colors.mat}"
+    size: "22px"
+  check-row-checked:
+    backgroundColor: "{colors.mat}"
+    textColor: "{colors.ink}"
+  day-line-point:
+    backgroundColor: "{colors.mat}"
+    size: "11px"
+  day-line-point-selected:
+    backgroundColor: "{colors.amber}"
 ---
 
 # Design System: CamViewer
@@ -173,7 +198,7 @@ This is a native Windows Qt (PySide6) app. Live video is drawn by libVLC into na
 A warm, low-saturation interior palette: painted olive-grey wall, walnut wood, paper white and a single lamp-light amber.
 
 ### Primary
-- **Lamp Amber** (amber): the selected frame is repainted amber, the selected sidebar card gets a 3px amber outline, the primary button (Add camera) is amber, focus borders and text selection are amber. **Amber Glow** (amber-hover) is its hover and the link colour.
+- **Lamp Amber** (amber): the selected frame is repainted amber, the selected sidebar card gets a 3px amber outline, the primary button (Add camera) is amber, focus borders and text selection are amber. In the Recordings window the selected event card and its point on the day line light amber together (one selection shown twice), and "Save a copy" / "Save to camera" are the primary actions. **Amber Glow** (amber-hover) is its hover and the link colour.
 
 ### Neutral
 - **Painted Wall** (wall): main ground behind the photo wall, header, dialogs.
@@ -188,7 +213,7 @@ A warm, low-saturation interior palette: painted olive-grey wall, walnut wood, p
 
 ### Status
 - **Live Green** (status-live), **Reconnecting Ochre** (status-connecting), **Muted Brick** (status-offline), **Unchecked Grey** (status-unknown). Muted on purpose: shape carries the meaning, colour only supports it.
-- **Danger** (danger) fills the Remove confirmation button only. **ok-text** / **err-text** colour connection-test results in dialogs.
+- **Danger** (danger) fills the two destructive buttons only: Remove (camera) and Erase memory card, plus its confirming "Erase everything". **ok-text** / **err-text** colour connection-test results in dialogs.
 
 ### Named Rules
 **The One Lamp Rule.** Amber is the only accent. It marks the one selected camera and the one primary action on a surface; never decoration, never a second meaning.
@@ -207,7 +232,7 @@ A warm, low-saturation interior palette: painted olive-grey wall, walnut wood, p
 - **Title** (800, 17pt): dialog titles and empty-state heading; the **Wordmark** "CamViewer" uses the same size beside the 34px app icon.
 - **Subhead** (600, 13.5pt, dim): the header count, "3 of 4 live", or the focused camera's status word.
 - **Body** (400, 10.5pt): everything else, the global floor. Buttons use 700.
-- **Label-section** (700, 9pt, 2px letter-spacing, uppercase, dim): the sidebar list heading "CAMERAS (n)" only.
+- **Label-section** (700, 9pt, 2px letter-spacing, uppercase, dim): the sidebar list heading "CAMERAS (n)", and the panel headings of the Recordings window ("EVENTS · 14 CLIPS", "RECORD", "WHEN", "ERASE THE CARD"). Never above a headline that already names the thing.
 - **Card name** (Courier Prime 700): 15pt in the sidebar; on the wall it scales with density (18 / 17 / 14.5 / 12pt). **Card status word** (Libre Franklin 600) sits beside it at 72% of the name size, minimum 9.5pt (10pt in the sidebar), in faded ink.
 - **Video messages** (Libre Franklin 700, 14pt on large tiles / 11.5pt on small; detail 11 / 9.5pt).
 
@@ -239,7 +264,7 @@ Row gap is the column gap minus 6 (minimum 10px); the card hangs 10px below its 
 Mostly flat, with one physical cue: each frame hangs on the wall with a soft, slightly dropped shadow, painted by the wall widget behind the frame (offset 7px down, 14px spread in 2px rings, alpha rising to about 74/255 at the edge of the frame). Nothing else casts a shadow; sidebar, header and dialogs separate by tone (alcove versus wall) instead.
 
 ### Shadow Vocabulary
-- **Hanging shadow** (painted rings, ≈ `0 7px 14px rgba(0,0,0,0.29)`): behind every visible camera frame on the wall. Never on cards, buttons or the sidebar.
+- **Hanging shadow** (painted rings, ≈ `0 7px 14px rgba(0,0,0,0.29)`): behind every visible camera frame on the wall, and behind the walnut player frame of the Recordings window. Never on cards, panels, buttons or the sidebar.
 
 ### Named Rules
 **The Behind-Not-Over Rule.** Depth is painted behind a frame, never over it. Qt cannot draw on top of native video, so shadows, badges and overlays never enter the video rectangle.
@@ -282,6 +307,25 @@ Mat paper with ink text (1px warm-grey border, 8px radius, 5px padding); items 7
 ### Status marks
 Drawn, never a font glyph: **solid** disc = Live, **half** (filled left half inside a ring) = Connecting, **hollow ring** = Offline / Not checked. Always followed by the status word.
 
+### Recordings window
+A window per camera (default 1240 × 800, minimum 1000 × 660), margins 20 / 16 / 20 / 10. Top bar: the camera's name card, then the segmented switch Recordings / Recording settings / Memory card. Everything below sits on the wall in **panels**: alcove fill, 10px radius, 18–20px padding, 18px apart; inside a panel a label sits 6px above its control and groups are 16px apart.
+- **Recordings:** the walnut-framed player (5px frame, hanging shadow) fills the left; under it the caption (700 cause and times, dim size), the transport row (flat play and sound, seek, time, amber Save a copy) and the day line. A 400px events panel on the right: day navigator (previous, date, next, calendar) over a pencil rule, then EVENTS · count with a Clips / Pictures switch, then the event cards. Messages (choose an event, copying, can't reach the camera) go inside the empty frame, as on the wall; the transport and day line stay hidden until there is a day to show.
+- **Recording settings:** panels in two independent columns from 1160px wide, one column below that; a footer with the state sentence, Undo changes and amber Save to camera.
+- **Memory card:** a status panel (headline "120 GB card, full", usage bar in mat on pencil line, facts in body text, a worn-card note with a warning glyph) beside a 380px Erase panel holding the only Danger button, which asks for the camera's password again.
+
+### Event card
+A mat card (78px, 3px corners) per recording, newest first: the camera's own motion picture as a 96 × 54 thumbnail, the time in 700, then the date ("23 December 2026") and "Movement · 21 s" in faded ink, the size at the right, "on this PC" once copied. Selected = amber fill with ink text.
+
+### Day line
+A 24-hour alcove track (30px, 8px radius) with a tick every hour and a dim label every 3 hours; each recording is an 11px mat point (a bar when long enough to show its length). Points closer than 14px drop into a second lane, so each stays a target of its own. Selected point is amber, ringed in wall; hover is fresh paper; today shows a dashed dim "now" line. Left / Right step through the points.
+It zooms from the whole day down to two minutes: mouse wheel around the pointer, + / - keys, or the flat zoom-out, zoom-in and "24 h" buttons at its right; drag (or scroll sideways) to move along the day, double-click an empty spot for the whole day. Labels pick the finest step that keeps them about 70px apart (3 h down to 5 s, with seconds below a minute).
+
+### Check row
+For on/off settings, not a lone segment: a drawn 22px box (2px pencil line; checked = mat fill with an ink tick), the label 34px in, its dim hint indented under the label. The whole row is the target; keyboard focus draws an amber ring around the box.
+
+### Seek slider and calendar
+The seek groove is pencil line with a dim filled part and a mat handle (no amber). The day picker is a mat popup calendar in the app's language: days with recordings bold and underlined in ink, other days faded ink, future days pale, the shown day amber; weekends are not coloured.
+
 ### Empty state
 Centred: a large drawn empty frame (200 × 150), "No cameras yet" in title size, a dim two-line explanation, then amber Scan network and outlined Add by IP address side by side (190 × 46px each).
 
@@ -301,4 +345,5 @@ Centred: a large drawn empty frame (200 × 150), "No cameras yet" in title size,
 - **Don't** add a second accent colour or use amber decoratively.
 - **Don't** set camera names in Libre Franklin, or use Courier Prime for anything other than camera names.
 - **Don't** hide controls behind hover.
+- **Don't** use a lone segmented pill as an on/off switch; use a check row.
 - **Don't** return to a black NVR grid with thin title strips; the ground is the painted wall.

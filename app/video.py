@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QPushButton, QS
 from .config import Camera, snapshots_dir
 from .i18n import tr
 from .relay import RELAY, RelayCamera, player_url, via_relay
-from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_CLOUD, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_MUTE,
+from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_CLOUD, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_HISTORY, G_MUTE,
                     G_VOLUME, INK, INK_SOFT, MAT, VIDEO_BG, card_font, draw_status_mark, glyph_icon,
                     ui_font)
 
@@ -279,6 +279,7 @@ class CameraTile(QWidget):
     clicked = Signal(str)
     doubleClicked = Signal(str)
     expandRequested = Signal(str)
+    recordingsRequested = Signal(str)
     contextRequested = Signal(str, QPoint)
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)      # camera id, file path ("" on failure)
@@ -345,6 +346,8 @@ class CameraTile(QWidget):
         self.btn_mute = flat_button(G_MUTE, tr("Turn sound on"), 24)
         self.btn_snap = flat_button(G_CAMERA, tr("Take snapshot"), 24)
         self.btn_expand = flat_button(G_FULLSCREEN, tr("Show only this camera"), 24)
+        self.btn_rec = flat_button(G_HISTORY, tr("Recordings on the camera's memory card"), 24)
+        self.btn_rec.clicked.connect(lambda: self.recordingsRequested.emit(self.cam.id))
         self.btn_light = QToolButton()
         self.btn_light.setObjectName("Flat")
         self.btn_light.setCursor(Qt.PointingHandCursor)
@@ -358,7 +361,7 @@ class CameraTile(QWidget):
         bl = QHBoxLayout(self.buttons)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(2)
-        for b in (self.btn_light, self.btn_mute, self.btn_snap, self.btn_expand):
+        for b in (self.btn_light, self.btn_mute, self.btn_rec, self.btn_snap, self.btn_expand):
             bl.addWidget(b)
         self.balance = QWidget()   # mirrors the buttons' width so the card stays centred
         cap.addWidget(self.balance)
@@ -389,14 +392,19 @@ class CameraTile(QWidget):
         self.card.set_size(d["card"], d["pt"])
         icon, box = (28, 44) if density in ("focus", "large") else (24, 40)
         self._density = density
-        for b in (self.btn_mute, self.btn_snap, self.btn_expand):
+        for b in (self.btn_mute, self.btn_rec, self.btn_snap, self.btn_expand):
             b.setIconSize(QSize(icon, icon))
             b.setFixedSize(box, box)
         self.btn_light.setFixedSize(box + 12, box)
         self._update_light_button()
         # sound only in the single-camera view (also in the right-click menu): fewer icons on the wall
         self.btn_mute.setVisible(density == "focus")
+        self._update_rec_button()
         self._balance_caption()
+
+    def _update_rec_button(self):
+        # recordings: single-camera view, cameras whose memory card the app can read (XMEye)
+        self.btn_rec.setVisible(self._density == "focus" and self.cam.preset == "xmeye")
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -428,6 +436,7 @@ class CameraTile(QWidget):
         self.cam = cam
         self._refresh_card()
         self._update_light_button()
+        self._update_rec_button()
         if self.want_play:
             self.play(self._sub)
 
@@ -691,6 +700,7 @@ class VideoWall(QWidget):
     tileClicked = Signal(str)
     tileDoubleClicked = Signal(str)
     tileExpand = Signal(str)
+    tileRecordings = Signal(str)
     tileContext = Signal(str, QPoint)
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)
@@ -726,6 +736,7 @@ class VideoWall(QWidget):
                 tile.clicked.connect(self.tileClicked)
                 tile.doubleClicked.connect(self.tileDoubleClicked)
                 tile.expandRequested.connect(self.tileExpand)
+                tile.recordingsRequested.connect(self.tileRecordings)
                 tile.contextRequested.connect(self.tileContext)
                 tile.statusChanged.connect(self.statusChanged)
                 tile.snapshotTaken.connect(self.snapshotTaken)

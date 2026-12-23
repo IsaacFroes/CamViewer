@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-08T20:06:31+00:00",
+  "generatedAt": "2026-12-23T14:18:43-03:00",
   "title": "Design System: CamViewer",
   "extensions": {
     "colorMeta": {
@@ -494,6 +494,30 @@
       "description": "Right-click menu on mat paper; hovered item amber.",
       "html": "<div class=\"ds-menu\"><div class=\"ds-mi\">View this camera</div><div class=\"ds-mi\">Take snapshot</div><div class=\"ds-sep\"></div><div class=\"ds-mi\">Edit…</div><div class=\"ds-sep\"></div><div class=\"ds-mi ds-mi-danger\">Remove</div></div>",
       "css": ".ds-menu{font-family:'Libre Franklin','Segoe UI',sans-serif;width:220px;background:#F4F1EA;color:#1E2220;border:1px solid #CFC9BB;border-radius:8px;padding:5px;font-size:14px}.ds-mi{padding:7px 24px 7px 10px;border-radius:5px;cursor:pointer}.ds-mi:hover{background:#D9822B}.ds-mi-danger{color:#B3362B}.ds-sep{height:1px;background:#D9D3C4;margin:4px 6px}"
+    },
+    {
+      "name": "Event Card",
+      "kind": "card",
+      "refersTo": "event-card",
+      "description": "One recording in the Recordings list: the camera's motion picture, time, cause and length, size. Selected lights amber together with its day-line point.",
+      "html": "<div class=\"ds-event\"><div class=\"ds-event-thumb\"></div><div class=\"ds-event-text\"><b>20:57:03</b><span>Movement · 21 s</span></div><span class=\"ds-event-size\">1.3 MB</span></div>",
+      "css": ".ds-event{font-family:'Libre Franklin','Segoe UI',sans-serif;display:flex;align-items:center;gap:12px;width:360px;height:72px;padding:0 8px;background:#F4F1EA;color:#1E2220;border-radius:3px;box-sizing:border-box}.ds-event-thumb{width:96px;height:54px;background:#1A1D19;flex:none}.ds-event-text{display:flex;flex-direction:column;flex:1}.ds-event-text b{font-size:17px;font-weight:700}.ds-event-text span,.ds-event-size{font-size:13px;color:#575C55}"
+    },
+    {
+      "name": "Check Row",
+      "kind": "control",
+      "refersTo": "check-row",
+      "description": "An on/off setting: drawn 22px box, label beside it, hint indented underneath. Replaces lone segment pills for toggles.",
+      "html": "<label class=\"ds-check\"><input type=\"checkbox\" checked><span>Only when a person is seen</span></label>",
+      "css": ".ds-check{font-family:'Libre Franklin','Segoe UI',sans-serif;display:inline-flex;align-items:center;gap:12px;color:#F4F1EA;font-size:14px;min-height:36px;cursor:pointer}.ds-check input{appearance:none;width:22px;height:22px;margin:0;border:2px solid #5C6358;border-radius:4px;display:grid;place-content:center}.ds-check input:checked{background:#F4F1EA;border-color:#F4F1EA}.ds-check input:checked::after{content:'';width:9px;height:5px;border-left:2.4px solid #1E2220;border-bottom:2.4px solid #1E2220;transform:rotate(-45deg) translate(1px,-1px)}.ds-check input:focus-visible{outline:2px solid #D9822B;outline-offset:2px}"
+    },
+    {
+      "name": "Day Line",
+      "kind": "timeline",
+      "refersTo": "day-line-point",
+      "description": "A 24-hour track; each recording is a mat point, the selected one amber. Close points split into two lanes.",
+      "html": "<div class=\"ds-dayline\"><i style=\"left:30%\"></i><i style=\"left:31%;top:22px\"></i><i class=\"on\" style=\"left:52%\"></i><i style=\"left:87%\"></i></div>",
+      "css": ".ds-dayline{position:relative;width:560px;height:30px;background:#2C302A;border-radius:8px}.ds-dayline i{position:absolute;top:9.5px;width:11px;height:11px;margin-left:-5.5px;border-radius:50%;background:#F4F1EA}.ds-dayline i.on{width:16px;height:16px;top:7px;margin-left:-8px;background:#D9822B;box-shadow:0 0 0 2px #3A3F38}"
     }
   ],
   "narrative": {

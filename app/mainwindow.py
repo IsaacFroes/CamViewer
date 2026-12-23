@@ -22,7 +22,7 @@ from .ptz import PtzPanel
 from .relay import RELAY, RelayError
 from .rtsp import tcp_open
 from .theme import (AMBER, DIM, G_ADD, G_BACK, G_CAMERA, G_CLOUD, G_COPY, G_DELETE, G_EDIT,
-                    G_EXIT_FULLSCREEN, G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_NEXT, G_PREV,
+                    G_EXIT_FULLSCREEN, G_EXPAND, G_FOLDER, G_FULLSCREEN, G_GLOBE, G_HISTORY, G_NEXT, G_PREV,
                     G_REFRESH, G_SEARCH, G_MUTE, G_VOLUME, INK, INK_SOFT, MAT, MAT_HOVER, TEXT, app_pixmap,
                     card_font, draw_frame_icon, draw_status_mark, glyph_icon, ui_font)
 from .video import VideoWall, flat_button
@@ -113,6 +113,7 @@ class MainWindow(QMainWindow):
         self._learning: set[str] = set()
         self._searching: dict[str, float] = {}   # camera id -> when the last search started
         self._was_maximized = False
+        self.rec_windows: dict = {}             # camera id -> its open Recordings window
         self.setWindowTitle(APP_NAME)
         self.setMinimumSize(900, 560)
 
@@ -160,6 +161,7 @@ class MainWindow(QMainWindow):
         self.wall.tileClicked.connect(self._select)
         self.wall.tileDoubleClicked.connect(self._toggle_focus)
         self.wall.tileExpand.connect(self._toggle_focus)
+        self.wall.tileRecordings.connect(self.open_recordings)
         self.wall.tileContext.connect(self._show_menu)
         self.wall.statusChanged.connect(self._on_tile_status)
         self.wall.snapshotTaken.connect(self._on_snapshot)
@@ -792,6 +794,7 @@ class MainWindow(QMainWindow):
         box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is rm:
+            self._close_recordings(cam_id)
             self.store.remove(cam_id)
             ctrl = self.ptz_cache.pop(cam_id, None)
             if ctrl:
@@ -857,6 +860,8 @@ class MainWindow(QMainWindow):
             snd.setEnabled(tile.status == "online")
         rc = m.addAction(glyph_icon(G_REFRESH, INK), tr("Reconnect"), lambda: tile.restart() if tile else None)
         rc.setEnabled(bool(tile and tile.want_play))
+        if cam.preset == "xmeye":
+            m.addAction(glyph_icon(G_HISTORY, INK), tr("Recordings…"), lambda: self.open_recordings(cam_id))
         m.addSeparator()
         m.addAction(glyph_icon(G_EDIT, INK), tr("Edit…"), lambda: self.edit_camera(cam_id))
         m.addAction(glyph_icon(G_GLOBE, INK), tr("Open camera web page"),
@@ -865,6 +870,28 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(glyph_icon(G_DELETE, "#B3362B"), tr("Remove"), lambda: self.delete_camera(cam_id))
         m.exec(global_pos)
+
+    def open_recordings(self, cam_id: str):
+        cam = self.store.get(cam_id)
+        if not cam:
+            return
+        win = self.rec_windows.get(cam_id)
+        if win is not None:
+            win.showNormal()
+            win.raise_()
+            win.activateWindow()
+            return
+        from .recordings import RecordingsWindow
+        win = RecordingsWindow(cam, self.tile_status.get(cam_id, "unknown"), self)
+        win.setAttribute(Qt.WA_DeleteOnClose, True)
+        win.finished.connect(lambda _r, cid=cam_id: self.rec_windows.pop(cid, None))
+        self.rec_windows[cam_id] = win
+        win.show()
+
+    def _close_recordings(self, cam_id: str | None = None):
+        for cid, win in list(self.rec_windows.items()):
+            if cam_id is None or cid == cam_id:
+                win.close()
 
     def _copy_url(self, cam: Camera):
         QGuiApplication.clipboard().setText(cam.url())
@@ -887,6 +914,7 @@ class MainWindow(QMainWindow):
 
     # ================================================================== close
     def closeEvent(self, e):
+        self._close_recordings()
         QApplication.instance().removeEventFilter(self)
         self.align_overlay.clear()
         self.ptz_panel.set_camera(None, self.ptz_cache)

@@ -64,6 +64,16 @@ G_EYE = ""
 G_CHEVRON_DOWN = ""
 G_CHECK = ""
 G_CLOUD = "\ue753"
+G_HISTORY = "\ue81c"        # recordings
+G_PLAY = "\ue768"
+G_PAUSE = "\ue769"
+G_SAVE = "\ue74e"
+G_CALENDAR = "\ue787"
+G_WARNING = "\ue7ba"
+G_PICTURE = "\ue8b9"
+G_LOCK = "\ue72e"
+G_ZOOM_IN = "\ue8a3"
+G_ZOOM_OUT = "\ue71f"
 
 _icon_family = None
 
@@ -245,7 +255,7 @@ QPushButton#Primary:disabled {{ background: #6E5236; border-color: #6E5236; colo
 QPushButton#Danger {{ background: #A8392F; border-color: #A8392F; color: white; }}
 QPushButton#Flat, QToolButton#Flat {{ background: transparent; border: none; padding: 6px; border-radius: 8px; color: {DIM}; font-weight: 600; }}
 QPushButton#Flat:hover, QToolButton#Flat:hover {{ background: {WALL_LIGHT}; color: {TEXT}; }}
-QToolButton#Flat:disabled {{ background: transparent; }}
+QToolButton#Flat:disabled {{ background: transparent; color: #6E7569; }}
 QPushButton#Seg {{ background: transparent; border: 2px solid {LINE}; border-radius: 8px; padding: 6px 13px; color: {DIM}; }}
 QPushButton#Seg:hover {{ color: {TEXT}; border-color: #7A8274; }}
 QPushButton#Seg:checked {{ background: {MAT}; border-color: {MAT}; color: {INK}; }}
@@ -314,4 +324,31 @@ QMessageBox {{ background: {WALL}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: {LINE}; border-radius: 4px; min-height: 30px; margin: 2px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+
+QFrame#Panel {{ background: {ALCOVE}; border-radius: 10px; }}
+QListWidget#Events {{ background: transparent; border: none; outline: none; }}
+QTimeEdit {{
+    background: {ALCOVE}; border: 2px solid {LINE}; border-radius: 8px; padding: 6px 8px;
+    selection-background-color: {AMBER}; selection-color: {INK};
+}}
+QTimeEdit:focus {{ border-color: {AMBER}; }}
+QTimeEdit:disabled, QSpinBox:disabled {{ color: #7E857A; border-color: #4A5047; }}
+QTimeEdit::up-button, QTimeEdit::down-button {{ width: 0; border: none; }}
+QPushButton#Seg:disabled {{ color: #7E857A; border-color: #4A5047; }}
+QPushButton#Seg:checked:disabled {{ background: #8E948A; border-color: #8E948A; color: {INK}; }}
+QPushButton#Danger:hover {{ background: #BC453A; border-color: #BC453A; }}
+QPushButton#Danger:disabled {{ background: #5E3A34; border-color: #5E3A34; color: #C9B3AE; }}
+QSlider::groove:horizontal {{ height: 6px; background: {LINE}; border-radius: 3px; }}
+QSlider::sub-page:horizontal {{ background: {DIM}; border-radius: 3px; }}
+QSlider::handle:horizontal {{ background: {MAT}; width: 18px; height: 18px; margin: -6px 0; border-radius: 9px; }}
+QSlider::handle:horizontal:hover {{ background: {MAT_HOVER}; }}
+QSlider::handle:horizontal:disabled {{ background: {LINE}; }}
+QScrollArea {{ background: transparent; border: none; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QCalendarWidget QWidget {{ background: {MAT}; color: {INK}; alternate-background-color: {MAT}; }}
+QCalendarWidget QToolButton {{ color: {INK}; font-weight: 700; padding: 6px 10px; border-radius: 6px; }}
+QCalendarWidget QToolButton:hover {{ background: #E6E1D6; }}
+QCalendarWidget QAbstractItemView {{ selection-background-color: {AMBER}; selection-color: {INK}; outline: none; }}
+QCalendarWidget QAbstractItemView:disabled {{ color: #9A9789; }}
+QCalendarWidget QSpinBox {{ background: {MAT}; color: {INK}; border: 1px solid #CFC9BB; }}
 """

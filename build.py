@@ -20,9 +20,13 @@ BUILD = os.path.join(ROOT, "build")
 DIST = os.path.join(ROOT, "dist")
 NAME = "CamViewer"
 
-# VLC plugin folders the app never uses (GUIs, scripting, streaming/recording output, visualizers).
+# VLC plugin folders the app never uses (GUIs, scripting, visualizers).
 SKIP_PLUGIN_DIRS = {"gui", "lua", "skins2", "visualization", "video_splitter", "services_discovery",
-                    "access_output", "stream_out", "mux", "meta_engine"}
+                    "meta_engine"}
+# Output folders: only what saving a recording as .mp4 needs (transcode, write MP4 to a file).
+ONLY_PLUGINS = {"stream_out": {"libstream_out_transcode_plugin.dll", "libstream_out_standard_plugin.dll"},
+                "mux": {"libmux_mp4_plugin.dll"},
+                "access_output": {"libaccess_output_file_plugin.dll"}}
 
 
 def find_vlc() -> str:
@@ -46,8 +50,12 @@ def stage_plugins(vlc_dir: str) -> str:
     src = os.path.join(vlc_dir, "plugins")
     for name in os.listdir(src):
         path = os.path.join(src, name)
-        if os.path.isdir(path) and name not in SKIP_PLUGIN_DIRS:
-            shutil.copytree(path, os.path.join(dst, name))
+        if not os.path.isdir(path) or name in SKIP_PLUGIN_DIRS:
+            continue
+        only = ONLY_PLUGINS.get(name)
+        shutil.copytree(path, os.path.join(dst, name),
+                        ignore=(lambda _d, files, keep=only: [f for f in files if f not in keep])
+                        if only else None)
     cache_gen = os.path.join(vlc_dir, "vlc-cache-gen.exe")
     if os.path.exists(cache_gen):  # pre-built plugin cache = faster start-up
         subprocess.run([cache_gen, dst], check=False, capture_output=True)
