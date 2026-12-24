@@ -25,6 +25,7 @@ const dvripPort = 34567;
 const msgLogin = 1000, msgSysinfo = 1020, msgConfigSet = 1040, msgConfigGet = 1042;
 const msgPlay = 1420, msgPlayClaim = 1424, msgPlayData = 1426;
 const msgFileSearch = 1440, msgCalendar = 1446, msgStorageManage = 1460;
+const msgChangePassword = 1488;
 
 const okCodes = {100, 150, 515, 603, 604}; // 150/603/604: saved, the camera may restart a service
 const noFiles = 119;
@@ -59,6 +60,24 @@ const _reasons = {
 };
 
 /// The camera's own password scramble (MD5 folded into 8 characters).
+// New passwords: what the camera, its stream address and the maker's apps all take. The video
+// address carries the password inside its path, and only these characters pass through it as they
+// are. Older firmware takes at most 15. From 5, so "admin" can come back for apps that expect
+// it; firmware that wants more says so, and the dialog shows its answer.
+const passwordMin = 5, passwordMax = 15;
+final _passwordChars = RegExp(r'^[A-Za-z0-9._~-]+$');
+
+/// Why this can't be the camera's new password (English, for tr()), or null. Same rules as the
+/// Windows app.
+String? passwordProblem(String next, String repeat, [String old = '']) {
+  if (next.length < passwordMin) return 'Use at least 5 characters.';
+  if (next.length > passwordMax) return 'Use at most 15 characters.';
+  if (!_passwordChars.hasMatch(next)) return 'Use only letters, numbers and . _ - ~';
+  if (next != repeat) return "The two passwords aren't the same.";
+  if (next == old) return "That's the password the camera already has.";
+  return null;
+}
+
 String sofiaHash(String password) {
   final md5sum = md5.convert(utf8.encode(password)).bytes;
   const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -482,6 +501,17 @@ class Session {
   }
 
   /// Delete everything on the memory card (the same as "Format" in the maker's app).
+  /// Give the logged-in camera user a new password, as the maker's app does. Only the scrambled
+  /// forms of the old and new passwords cross the network.
+  Future<void> changePassword(String next) async {
+    _check(await _ask(msgChangePassword, {
+      'EncryptType': 'MD5',
+      'NewPassWord': sofiaHash(next),
+      'PassWord': sofiaHash(password),
+      'UserName': user,
+    }));
+  }
+
   Future<void> eraseCard() async {
     final r = await _ask(msgStorageManage, {
       'Name': 'OPStorageManager',

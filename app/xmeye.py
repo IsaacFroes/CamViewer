@@ -25,6 +25,7 @@ LOGIN, LOGOUT, KEEPALIVE = 1000, 1002, 1006
 SYSINFO, CONFIG_SET, CONFIG_GET, ABILITY = 1020, 1040, 1042, 1360
 PLAY, PLAY_CLAIM, PLAY_DATA = 1420, 1424, 1426
 FILE_SEARCH, CALENDAR, STORAGE_MANAGE = 1440, 1446, 1460
+CHANGE_PASSWORD = 1488
 
 OK_CODES = {100, 150, 515, 603, 604}    # 150/603/604: saved, the camera may restart a service
 NO_FILES = 119
@@ -54,6 +55,29 @@ _REASONS = {
     205: "the camera locked this user after too many wrong passwords; try again later",
     207: "the camera locked this user after too many wrong passwords; try again later",
 }
+
+
+# New passwords: what the camera, its stream address and the maker's apps all take. The video
+# address carries the password inside its path, and only these characters pass through it as they
+# are. Older firmware takes at most 15. From 5, so "admin" can come back for apps that expect
+# it; firmware that wants more says so, and the dialog shows its answer.
+PASSWORD_MIN, PASSWORD_MAX = 5, 15
+PASSWORD_RE = re.compile(r"[A-Za-z0-9._~-]+")
+
+
+def password_problem(new: str, repeat: str, old: str = "") -> str | None:
+    """Why this can't be the camera's new password (English, for tr()), or None."""
+    if len(new) < PASSWORD_MIN:
+        return "Use at least 5 characters."
+    if len(new) > PASSWORD_MAX:
+        return "Use at most 15 characters."
+    if not PASSWORD_RE.fullmatch(new):
+        return "Use only letters, numbers and . _ - ~"
+    if new != repeat:
+        return "The two passwords aren't the same."
+    if new == old:
+        return "That's the password the camera already has."
+    return None
 
 
 def sofia_hash(password: str) -> str:
@@ -385,6 +409,15 @@ class Session:
                                        _hex(p.get("DirverType")) == 4, _hex(p.get("Status")) == 0,
                                        first, last))
         return parts
+
+    def change_password(self, new: str):
+        """Give the logged-in camera user a new password, as the maker's app does. Only the
+        scrambled forms of the old and new passwords cross the network."""
+        r = self._ask(CHANGE_PASSWORD, {"EncryptType": "MD5", "NewPassWord": sofia_hash(new),
+                                        "PassWord": sofia_hash(self.password),
+                                        "UserName": self.user})
+        self._check(r)
+        self.password = new
 
     def erase_card(self):
         """Delete everything on the memory card (the same as "Format" in the maker's app)."""

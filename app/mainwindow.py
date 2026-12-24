@@ -1,4 +1,5 @@
 """Main window: sidebar with the camera list, toolbar, and the video wall."""
+import dataclasses
 import os
 import tempfile
 import threading
@@ -785,10 +786,23 @@ class MainWindow(QMainWindow):
         if not cam:
             return
         dlg = CameraDialog(self, cam=cam)
+        dlg.passwordChanged.connect(lambda pw: self._camera_password_changed(cam_id, pw))
         if dlg.exec() and dlg.result_camera:
             self.store.update(dlg.result_camera)
             self.refresh()
             self.statusBar().showMessage(tr("Saved {name}", name=dlg.result_camera.name), 5000)
+
+    def _camera_password_changed(self, cam_id: str, password: str):
+        """The camera took a new password (from its Edit dialog, still open): keep it and
+        reconnect now. The camera may have dropped the video, and the old password no longer
+        works, also if the dialog is then closed without saving."""
+        cam = self.store.get(cam_id)
+        if not cam:
+            return
+        self._close_recordings(cam_id)        # an open Recordings window still has the old one
+        self.store.update(dataclasses.replace(cam, password=password))
+        self.refresh()
+        self.statusBar().showMessage(tr("New password saved for {name}", name=cam.name), 5000)
 
     def delete_camera(self, cam_id: str):
         cam = self.store.get(cam_id)

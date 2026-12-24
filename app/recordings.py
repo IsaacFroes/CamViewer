@@ -148,6 +148,25 @@ class RouteError(xmeye.XmError):
         self.kind = kind
 
 
+def relay_connector(rc: relay.RelayCamera):
+    """A function that opens a DVR-IP connection to this camera through the cloud relay."""
+    def connect():
+        try:
+            return relay.open_dvrip(rc)
+        except relay.RelayError as e:
+            kind = "refused" if e.refused else "home" if e.status in (502, 504) else \
+                "old" if not rc.dvrip or e.status == 404 else "relay"
+            raise RouteError(str(e), kind) from None
+    return connect
+
+
+def camera_connector(cam):
+    """How to reach this camera's DVR-IP port right now: None = directly, else through the
+    relay. Blocking (a few seconds when the camera doesn't answer here)."""
+    rc = relay.via_relay(cam)
+    return relay_connector(rc) if rc else None
+
+
 def friendly_error(e: Exception) -> tuple[str, str]:
     """(title, what to do) for an error from the camera or the conversion."""
     if isinstance(e, xmeye.AuthError):
@@ -314,18 +333,7 @@ class CamWorker(QObject):
             self._route = relay.via_relay(self.cam)
             self._route_known = True
             self.routed.emit(self._route is not None)
-        rc = self._route
-        if rc is None:
-            return None
-
-        def connect():
-            try:
-                return relay.open_dvrip(rc)
-            except relay.RelayError as e:
-                kind = "refused" if e.refused else "home" if e.status in (502, 504) else \
-                    "old" if not rc.dvrip or e.status == 404 else "relay"
-                raise RouteError(str(e), kind) from None
-        return connect
+        return relay_connector(self._route) if self._route else None
 
     def command(self, fn):
         """fn(session) on a reused logged-in connection; reconnects once if it went stale."""

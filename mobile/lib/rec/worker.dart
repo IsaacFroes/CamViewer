@@ -50,6 +50,28 @@ class ConvertError implements Exception {
 }
 
 /// (title, what to do) for an error from the camera, the relay or a conversion.
+/// Opens a DVR-IP connection to this camera through the cloud relay.
+Future<Conn> Function() relayConnector(RelayCamera rc) => () async {
+      try {
+        return await Relay.instance.openDvrip(rc);
+      } on RelayError catch (e) {
+        final kind = e.refused
+            ? 'refused'
+            : (e.status == 502 || e.status == 504)
+                ? 'home'
+                : (rc.dvrip.isEmpty || e.status == 404)
+                    ? 'old'
+                    : 'relay';
+        throw RouteError(e.message, kind);
+      }
+    };
+
+/// How to reach this camera's DVR-IP port right now: null = directly, else through the relay.
+Future<Future<Conn> Function()?> cameraConnector(Camera cam) async {
+  final rc = await viaRelay(cam);
+  return rc == null ? null : relayConnector(rc);
+}
+
 (String, String) friendlyError(Object e) {
   if (e is AuthError) {
     return (tr('The camera rejected the username or password.'), tr('Edit the camera and check its password.'));
@@ -177,21 +199,7 @@ class CamWorker {
       onRouted?.call(_route != null);
     }
     final rc = _route;
-    if (rc == null) return null;
-    return () async {
-      try {
-        return await Relay.instance.openDvrip(rc);
-      } on RelayError catch (e) {
-        final kind = e.refused
-            ? 'refused'
-            : (e.status == 502 || e.status == 504)
-                ? 'home'
-                : (rc.dvrip.isEmpty || e.status == 404)
-                    ? 'old'
-                    : 'relay';
-        throw RouteError(e.message, kind);
-      }
-    };
+    return rc == null ? null : relayConnector(rc);
   }
 
   /// fn(session) on a reused logged-in connection; reconnects once if it went stale.

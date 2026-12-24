@@ -9,6 +9,7 @@ import '../net/discovery.dart' show looksUnique;
 import '../net/rtsp.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'password_dialog.dart';
 
 class CameraForm extends StatefulWidget {
   const CameraForm({super.key, required this.store, this.camera, this.isNew = false});
@@ -137,6 +138,27 @@ class _CameraFormState extends State<CameraForm> {
     });
   }
 
+  /// Give the camera itself a new password. The app keeps it at once, even if the form is then
+  /// left without saving: the camera won't take the old one any more.
+  Future<void> _changePassword() async {
+    final err = _validIp();
+    if (err != null) return setState(() => _result = (false, err));
+    final got = await showPasswordDialog(context, _current());
+    if (got == null || !mounted) return;
+    final (next, onRelay) = got;
+    _pw.text = next;
+    final stored = widget.store.get(cam.id);
+    if (stored != null) await widget.store.update(stored.copy()..password = next);
+    if (!mounted) return;
+    setState(() => _result = (
+          true,
+          [
+            tr("Password changed. CamViewer uses the new one now; type it in the maker's app and on your other phones and PCs too."),
+            if (onRelay) tr('Your cloud relay still has the old one (relay.json on the server).'),
+          ].join(' ')
+        ));
+  }
+
   Future<void> _save() async {
     final err = _validIp();
     if (err != null) return setState(() => _result = (false, err));
@@ -181,6 +203,19 @@ class _CameraFormState extends State<CameraForm> {
               icon: Icon(_showPw ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: dim),
               onPressed: () => setState(() => _showPw = !_showPw),
             )),
+        if (!_isNew && _preset == 'xmeye')
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextButton.icon(
+                onPressed: _busy ? null : _changePassword,
+                icon: const Icon(Icons.lock_reset, size: 20),
+                label: Text(tr("Change the camera's password…")),
+                style: TextButton.styleFrom(foregroundColor: dim, minimumSize: const Size(0, 44)),
+              ),
+            ),
+          ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: DropdownButtonFormField<String>(

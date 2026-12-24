@@ -2,6 +2,7 @@
 import ipaddress
 import threading
 
+import shiboken6
 from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout, QFrame,
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayou
                                QProgressBar, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import discovery
+from . import discovery, xmeye
 from .config import Camera, Store
 from .presets import DETECT_ORDER, PRESETS, mask_url, preset_label, preset_paths
 from .relay import RELAY, RelayError, fetch_cameras, normalize_address
@@ -19,35 +20,205 @@ from .theme import DIM, ERR_COLOR, G_CHEVRON_DOWN, G_EYE, G_NEXT, OK_COLOR, glyp
 
 
 
-class _Bridge(QObject):
-    """Carries a worker thread's result back to the UI thread."""
-    done = Signal(object)
+class _Dispatcher(QObject):
+    """Carries worker threads' results back to the UI thread. One for the whole app.
+
+    Not one object per call parented to the dialog: a dialog that PySide owns (a QDialog made
+    in Python) lives only as long as Python refers to it, and the last reference can be the
+    callback itself. Deleting such a per-call child then took its own parent down halfway
+    through, and the app aborted (seen right after a camera password change)."""
+    done = Signal(int, object)
+
+    def __init__(self):
+        super().__init__()
+        self.pending: dict[int, tuple] = {}
+        self.next = 0
+        self.done.connect(self._deliver)
+
+    def _deliver(self, key: int, result):
+        parent, on_done = self.pending.pop(key, (None, None))
+        if on_done is not None and shiboken6.isValid(parent):
+            on_done(result)
+
+
+_dispatcher: _Dispatcher | None = None
 
 
 def run_async(parent: QObject, fn, on_done):
-    bridge = _Bridge(parent)
-    bridge.done.connect(on_done)
-    bridge.done.connect(bridge.deleteLater)
+    """Run fn() on a worker thread, then on_done(result or exception) on the UI thread,
+    unless parent is gone by then."""
+    global _dispatcher
+    if _dispatcher is None:
+        _dispatcher = _Dispatcher()       # made on the UI thread, so results arrive there
+    d = _dispatcher
+    d.next += 1
+    key = d.next
+    d.pending[key] = (parent, on_done)
 
     def worker():
         try:
             result = fn()
         except Exception as e:  # report instead of dying silently
             result = e
-        try:
-            bridge.done.emit(result)
-        except RuntimeError:
-            pass  # dialog closed meanwhile
+        d.done.emit(key, result)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
+# ====================================================================== camera password
+def _symbols(text: str) -> str:
+    """Keep the list of allowed symbols on one line."""
+    return text.replace(" . _ - ~", "\u00a0.\u00a0_\u00a0-\u00a0~")
+
+
+def _password_error(e: Exception) -> str:
+    from .recordings import RouteError, friendly_error
+    if isinstance(e, xmeye.AuthError) or (isinstance(e, xmeye.XmError) and e.code == 203):
+        return tr("The camera rejected its current password. Check the Password box, then try again.")
+    if isinstance(e, xmeye.XmError) and e.code == 107:
+        return tr("This camera user isn't allowed to change passwords. Use the camera's admin user.")
+    if isinstance(e, RouteError):
+        title, what = friendly_error(e)
+        return f"{title} {what}"
+    if isinstance(e, xmeye.XmError) and "reach" in str(e):
+        return tr("Can't reach the camera. Change the password when this PC is on the camera's "
+                  "network, or through your cloud relay.")
+    if isinstance(e, xmeye.XmError) and e.code:
+        return tr("The camera didn't take the new password ({reason}).", reason=tr(str(e)))
+    return tr("The camera didn't answer as expected ({reason}).", reason=tr(str(e)))
+
+
+def change_camera_password(cam: Camera, new: str) -> bool:
+    """Change an XMEye camera's password and check that it took. Blocking. True when the
+    cloud relay also serves this camera (its server keeps the old password)."""
+    from .recordings import camera_connector
+    connect = camera_connector(cam)
+    with xmeye.Session(cam.ip, cam.username, cam.password, connect=connect) as s:
+        s.change_password(new)
+    try:
+        with xmeye.Session(cam.ip, cam.username, new, connect=connect):
+            pass
+    except xmeye.AuthError:
+        with xmeye.Session(cam.ip, cam.username, cam.password, connect=connect):
+            pass                                  # the old one still works: nothing changed
+        raise xmeye.XmError("it kept the old one", 1) from None
+    try:
+        return bool(RELAY.configured and RELAY.match(cam, RELAY.cameras()))
+    except RelayError:
+        return False
+
+
+class PasswordDialog(QDialog):
+    """A new password for an XMEye camera, typed twice. The camera, then CamViewer, use it."""
+
+    def __init__(self, cam: Camera, parent=None):
+        super().__init__(parent)
+        self.cam = cam
+        self.new_password = ""
+        self.on_relay = False
+        self._busy = False
+        self.setWindowTitle(tr("Camera password"))
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 22)
+        lay.setSpacing(10)
+        h = QLabel(tr("Change the camera's password"))
+        h.setObjectName("H1")
+        lay.addWidget(h)
+        sub = QLabel(tr("{name} gets a new password for every app that opens it, and CamViewer "
+                        "switches to it right away.", name=cam.name))
+        sub.setObjectName("Dim")
+        sub.setWordWrap(True)
+        lay.addWidget(sub)
+        lay.addSpacing(4)
+        self.new, self.again = QLineEdit(), QLineEdit()
+        for label, box in ((tr("New password"), self.new), (tr("Type it again"), self.again)):
+            lay.addWidget(QLabel(label))
+            box.setEchoMode(QLineEdit.Password)
+            box.setMinimumHeight(42)
+            box.setMaxLength(xmeye.PASSWORD_MAX + 5)
+            box.textChanged.connect(self._typed)
+            box.returnPressed.connect(self._try)
+            lay.addWidget(box)
+        eye = QAction(glyph_icon(G_EYE, DIM), tr("Show password"), self.new)
+        eye.triggered.connect(self._toggle)
+        self.new.addAction(eye, QLineEdit.TrailingPosition)
+        rule = QLabel(_symbols(tr("5 to 15 characters: letters, numbers and . _ - ~")))
+        rule.setObjectName("Dim")
+        rule.setWordWrap(True)
+        lay.addWidget(rule)
+        self.msg = QLabel("")
+        self.msg.setWordWrap(True)
+        self.msg.setMinimumHeight(20)
+        lay.addWidget(self.msg)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.cancel = QPushButton(tr("Cancel"))
+        self.cancel.clicked.connect(self.reject)
+        self.ok = QPushButton(tr("Change password"))
+        self.ok.setObjectName("Primary")
+        self.ok.setEnabled(False)
+        self.ok.clicked.connect(self._try)
+        for b in (self.cancel, self.ok):
+            b.setMinimumHeight(42)
+            row.addWidget(b)
+        lay.addLayout(row)
+        self.new.setFocus()
+
+    def _toggle(self):
+        mode = QLineEdit.Normal if self.new.echoMode() == QLineEdit.Password else QLineEdit.Password
+        self.new.setEchoMode(mode)
+        self.again.setEchoMode(mode)
+
+    def _say(self, text: str, error: bool = True):
+        self.msg.setStyleSheet(f"QLabel {{ color: {ERR_COLOR if error else DIM}; }}")
+        self.msg.setText(text)
+
+    def _typed(self):
+        self.ok.setEnabled(bool(self.new.text() and self.again.text()) and not self._busy)
+        self.msg.setText("")
+
+    def _try(self):
+        if self._busy or not (self.new.text() and self.again.text()):
+            return
+        new = self.new.text()
+        problem = xmeye.password_problem(new, self.again.text(), self.cam.password)
+        if problem:
+            self._say(_symbols(tr(problem)))
+            return
+        self._busy = True
+        for w in (self.new, self.again, self.ok):
+            w.setEnabled(False)
+        self._say(tr("Changing the password on the camera…"), error=False)
+        cam = self.cam
+        run_async(self, lambda: change_camera_password(cam, new), lambda r: self._done(r, new))
+
+    def _done(self, r, new: str):
+        self._busy = False
+        if isinstance(r, Exception):
+            for w in (self.new, self.again, self.ok):
+                w.setEnabled(True)
+            self._say(_password_error(r))
+            return
+        self.new_password, self.on_relay = new, bool(r)
+        self.accept()
+
+    def reject(self):
+        if not self._busy:          # don't walk away while the camera is being changed
+            super().reject()
+
+
 # ====================================================================== add/edit
 class CameraDialog(QDialog):
+    # the camera itself took a new password: the app must use it at once, not when this closes
+    passwordChanged = Signal(str)
+
     def __init__(self, parent=None, cam: Camera | None = None, prefill: dict | None = None):
         super().__init__(parent)
         self.editing = cam
         self.result_camera: Camera | None = None
+        self.password_changed: str | None = None    # the camera itself got a new password
         self._busy = False
         self.setWindowTitle(tr("Edit camera") if cam else tr("Add camera"))
         self.setMinimumWidth(520)
@@ -97,6 +268,15 @@ class CameraDialog(QDialog):
         eye.triggered.connect(self._toggle_pw)
         self.pw.addAction(eye, QLineEdit.TrailingPosition)
         form.addRow(tr("Password"), self.pw)
+        self.btn_pw = QPushButton(tr("Change the camera's password…"))
+        self.btn_pw.setFlat(True)
+        self.btn_pw.setCursor(Qt.PointingHandCursor)
+        self.btn_pw.setStyleSheet(f"QPushButton {{ color: {DIM}; text-align: left; padding: 2px 0; "
+                                  "border: none; text-decoration: underline; }")
+        self.btn_pw.setToolTip(tr("Give the camera itself a new password (XMEye / iCSee cameras)"))
+        form.addRow("", self.btn_pw)
+        self._pw_row = form.rowCount() - 1
+        self._form = form
 
         self.preset = QComboBox()
         for key, (label, _, _) in PRESETS.items():
@@ -168,6 +348,7 @@ class CameraDialog(QDialog):
         self.btn_detect.clicked.connect(self._detect)
         cancel.clicked.connect(self.reject)
         self.btn_save.clicked.connect(self._save)
+        self.btn_pw.clicked.connect(self._change_password)
 
         # initial values
         if cam:
@@ -190,6 +371,7 @@ class CameraDialog(QDialog):
         if self.preset.currentData() == "custom":
             self.adv_btn.setChecked(True)
         self._update_preview()
+        self._show_pw_button()
         (self.pw if (prefill or {}).get("ip") else self.name).setFocus()
 
     # ------------------------------------------------------------ helpers
@@ -210,7 +392,12 @@ class CameraDialog(QDialog):
         if fill:
             self._preset_changed()
 
+    def _show_pw_button(self):
+        """Only an XMEye camera already in the list can be given a new password."""
+        self._form.setRowVisible(self._pw_row, bool(self.editing) and self.preset.currentData() == "xmeye")
+
     def _preset_changed(self):
+        self._show_pw_button()
         key = self.preset.currentData()
         main, sub = preset_paths(key)
         self.main_path.setText(main)
@@ -268,7 +455,7 @@ class CameraDialog(QDialog):
 
     def _set_busy(self, busy: bool, text: str = ""):
         self._busy = busy
-        for b in (self.btn_test, self.btn_detect, self.btn_save):
+        for b in (self.btn_test, self.btn_detect, self.btn_save, self.btn_pw):
             b.setEnabled(not busy)
         if busy:
             self._show_result(None, text)
@@ -331,6 +518,29 @@ class CameraDialog(QDialog):
             self._show_result(False, msg)
         else:
             self._show_result(False, tr("Couldn't detect the brand. Choose “Custom path / URL” and enter the RTSP path from the camera's manual."))
+
+    def _change_password(self):
+        if not self._validate_ip():
+            return
+        dlg = PasswordDialog(self._camera(), self)
+        if not dlg.exec():
+            return
+        self.pw.setText(dlg.new_password)
+        self.password_changed = dlg.new_password
+        self.passwordChanged.emit(dlg.new_password)
+        text = tr("Password changed. CamViewer uses the new one now; type it in the maker's app "
+                  "and on your other phones and PCs too.")
+        if dlg.on_relay:
+            text += " " + tr("Your cloud relay still has the old one (relay.json on the server).")
+        self._show_result(True, text)
+        self._fit()
+
+    def _fit(self):
+        """Grow to show a long message whole (wrapped labels don't raise the minimum height)."""
+        self.layout().activate()
+        need = self.layout().totalHeightForWidth(self.width())
+        if need > self.height():
+            self.resize(self.width(), need)
 
     def _save(self):
         if not self._validate_ip():

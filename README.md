@@ -109,6 +109,7 @@ It has the same recordings too: the list of events, the day line (pinch it to zo
 | Fill the whole screen | Press **F11** |
 | Change the order | Drag the cameras in the list on the left |
 | Rename, edit or remove a camera | Right-click it |
+| Change a camera's own password (XMEye / iCSee) | Right-click it, choose **Edit**, then **Change the camera's password…**. CamViewer switches to the new one at once. On Android, the same button is on the camera's edit screen |
 | Change the language | Click the globe at the bottom left (English or Português) |
 
 The mark beside each name shows the camera's state: a **solid dot** is live, a **half dot** is connecting, and a **ring** is offline.

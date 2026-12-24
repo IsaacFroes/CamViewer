@@ -150,6 +150,8 @@ class _SinglePageState extends State<SinglePage> {
           ),
         ]);
         final panel = PtzPanel(
+          // a new login (e.g. the camera's password changed) needs a new connection
+          key: ValueKey(Object.hash(c.ip, c.username, c.password)),
           camera: c,
           store: widget.store,
           snapshot: () async => await _feedKey.currentState?.frame(),
