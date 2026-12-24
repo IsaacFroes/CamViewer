@@ -1,6 +1,8 @@
-"""Build a standalone Windows app: dist/CamViewer/CamViewer.exe, a portable zip of that folder,
-a single-file dist/CamViewer-<version>.exe (unpacks itself to a temp folder on each start),
-and, when Inno Setup 6 is installed, an installer dist/CamViewer-<version>-setup.exe.
+"""Build a standalone Windows app: dist/CamViewer/CamViewer.exe (the app folder), and the
+release files for this version together in dist/CamViewer-<version>/: a portable zip of the app
+folder, a single-file CamViewer-<version>.exe (unpacks itself to a temp folder on each start)
+and, when Inno Setup 6 is installed, the installer CamViewer-<version>-setup.exe. The Android
+APKs and the relay zip of the same version go in that folder too (see the release steps).
 
 Bundles Python, Qt and the libVLC video engine (taken from the installed 64-bit VLC),
 so the target computer needs nothing installed.
@@ -19,6 +21,13 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(ROOT, "build")
 DIST = os.path.join(ROOT, "dist")
 NAME = "CamViewer"
+
+
+def release_dir(version: str) -> str:
+    """Where one version's release files go, all together."""
+    path = os.path.join(DIST, f"{NAME}-{version}")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 # VLC plugin folders the app never uses (GUIs, scripting, visualizers).
 SKIP_PLUGIN_DIRS = {"gui", "lua", "skins2", "visualization", "video_splitter", "services_discovery",
@@ -126,9 +135,10 @@ def build_onefile(vlc_dir: str, plugins: str, icon: str, version: str) -> str:
             prune=PRUNE, main=os.path.join(ROOT, "main.py"), root=ROOT,
             libvlc=os.path.join(vlc_dir, "libvlc.dll"), libvlccore=os.path.join(vlc_dir, "libvlccore.dll"),
             plugins=plugins, fonts=os.path.join(ROOT, "app", "fonts"), name=name, icon=icon))
-    PyInstaller.__main__.run([spec, "--noconfirm", "--distpath", DIST,
+    out = release_dir(version)
+    PyInstaller.__main__.run([spec, "--noconfirm", "--distpath", out,
                               "--workpath", os.path.join(BUILD, "pyinstaller-onefile")])
-    return os.path.join(DIST, name + ".exe")
+    return os.path.join(out, name + ".exe")
 
 
 def find_iscc() -> str | None:
@@ -160,7 +170,7 @@ def build_installer(icon: str, version: str) -> str | None:
         time.sleep(3)
     else:
         sys.exit("Inno Setup failed to build the installer.")
-    dst = os.path.join(DIST, name)
+    dst = os.path.join(release_dir(version), name)
     shutil.move(os.path.join(out_dir, name), dst)
     return dst
 
@@ -202,7 +212,7 @@ def main():
         if f.startswith("opencv_videoio_ffmpeg"):
             os.remove(os.path.join(cv2_dir, f))
     from app import APP_VERSION
-    zip_base = os.path.join(DIST, f"{NAME}-{APP_VERSION}-win64-portable")
+    zip_base = os.path.join(release_dir(APP_VERSION), f"{NAME}-{APP_VERSION}-win64-portable")
     shutil.make_archive(zip_base, "zip", DIST, NAME)
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
     print(f"\nApp folder: {out}  ({size / 1e6:.0f} MB)")

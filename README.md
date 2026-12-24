@@ -183,10 +183,10 @@ You need Python 3.12 and 64-bit VLC installed. VLC's engine is copied into the a
 ```
 pip install -r requirements.txt
 python main.py        # run from source
-python build.py       # build everything into dist\
+python build.py       # build everything into dist\CamViewer-<version>\
 ```
 
-`build.py` makes the app folder, a portable zip, the installer (needs Inno Setup 6) and a single-file exe (`--no-onefile` skips that one). The portable versions run without installing. The single-file exe starts a few seconds slower because it unpacks itself each time.
+`build.py` makes the app folder, a portable zip, the installer (needs Inno Setup 6) and a single-file exe (`--no-onefile` skips that one), and puts the last three in `dist\CamViewer-<version>\`. The portable versions run without installing. The single-file exe starts a few seconds slower because it unpacks itself each time.
 
 </details>
 

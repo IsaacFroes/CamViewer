@@ -1,6 +1,8 @@
 /// The calendar for filtering the list to one day. Each day's square takes more of the walnut
 /// (the frames' wood) the more events it holds, against the busiest day of its month; days with
-/// recordings not counted yet are bold and underlined. Same rules as the Windows app's DayPicker.
+/// recordings not counted yet are bold and underlined. Same rules as the Windows app's DayPicker:
+/// always six weeks, so the calendar keeps its size from month to month, with the neighbouring
+/// months' days pale around this one.
 library;
 
 import 'dart:math' as math;
@@ -100,17 +102,21 @@ class _DayPickerState extends State<_DayPicker> {
         final most = counts.entries
             .where((e) => e.key.year == _y && e.key.month == _m)
             .fold<int>(0, (a, e) => math.max(a, e.value));
+        // six weeks from the one holding the 1st; a month starting on the week's first day gets
+        // the week before on top (as Qt's calendar on Windows does)
         final first = DateTime(_y, _m, 1);
-        final lead = sundayFirst ? first.weekday % 7 : first.weekday - 1;
-        final daysIn = DateTime(_y, _m + 1, 0).day;
+        var lead = sundayFirst ? first.weekday % 7 : first.weekday - 1;
+        if (lead == 0) lead = 7;
         final cells = <Widget>[
           for (final h in heads)
             Center(
                 child: Text(h,
                     style: const TextStyle(color: inkSoft, fontWeight: FontWeight.w700, fontSize: 13))),
-          for (var i = 0; i < lead; i++) const SizedBox.shrink(),
-          for (var d = 1; d <= daysIn; d++)
-            _cell(DateTime(_y, _m, d), counts[DateTime(_y, _m, d)], has.contains(DateTime(_y, _m, d)), most, t),
+          for (var i = 0; i < 42; i++)
+            if (DateTime(_y, _m, 1 - lead + i) case final d)
+              d.month == _m
+                  ? _cell(d, counts[d], has.contains(d), most, t)
+                  : _cell(d, null, false, 0, t, inMonth: false),
         ];
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
@@ -166,13 +172,16 @@ class _DayPickerState extends State<_DayPicker> {
     );
   }
 
-  Widget _cell(DateTime d, int? count, bool recorded, int most, DateTime t) {
+  /// inMonth false: a neighbouring month's day, pale and plain (still picks that day).
+  Widget _cell(DateTime d, int? count, bool recorded, int most, DateTime t, {bool inMonth = true}) {
     final future = d.isAfter(t);
     final lvl = heatLevel(count ?? 0, most);
     final counted = count != null;
-    final chosen = d == widget.ctl.filterDay;
+    final chosen = inMonth && d == widget.ctl.filterDay;
     final Color color;
-    if (future) {
+    if (!inMonth) {
+      color = const Color(0xFFC9C4B6);
+    } else if (future) {
       color = const Color(0xFFA8A496);
     } else if (lvl > 0) {
       color = textOn(heat[lvl - 1]);
@@ -182,9 +191,11 @@ class _DayPickerState extends State<_DayPicker> {
       color = inkSoft;
     }
     final strong = recorded && (lvl > 0 || !counted);
-    final word = count == null
-        ? (recorded ? tr('has recordings') : '')
-        : countText(count, widget.ctl.kind);
+    final word = !inMonth
+        ? ''
+        : count == null
+            ? (recorded ? tr('has recordings') : '')
+            : countText(count, widget.ctl.kind);
     return Semantics(
       button: !future,
       selected: chosen,
