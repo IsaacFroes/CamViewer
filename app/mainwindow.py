@@ -147,6 +147,7 @@ class MainWindow(QMainWindow):
         self.ptz_panel.availabilityChanged.connect(
             lambda on: self.ptz_panel.setVisible(on and bool(self.wall.focus_id)))
         self.ptz_panel.cameraEdited.connect(lambda _cam: self.store.save())
+        self.ptz_panel.forceRelayChanged.connect(self._force_relay_changed)
         self.ptz_panel.frame_source = self._ptz_frame
         self.align_overlay = AlignOverlay(self)
         self.ptz_panel.set_overlay_enabled(self.store.settings.get("align_overlay", True))
@@ -449,6 +450,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.wall if cams else self.empty_page)
         self.wall.set_cameras(cams)
         self._update_topbar()
+        self._update_ptz()
 
     def _status(self, cam_id: str) -> str:
         tile = self.wall.tile(cam_id) if hasattr(self, "wall") else None
@@ -562,8 +564,11 @@ class MainWindow(QMainWindow):
 
     def _update_ptz(self):
         focus = self.wall.focus_id
-        if focus != self.ptz_panel.cam_id:
-            self.ptz_panel.set_camera(self.store.get(focus) if focus else None, self.ptz_cache)
+        cam = self.store.get(focus) if focus else None
+        # also when the camera was edited: the store then holds a new object, and the panel's
+        # switches (Swap, Force relay) and Restart must work on the one that is saved
+        if focus != self.ptz_panel.cam_id or cam is not self.ptz_panel.cam:
+            self.ptz_panel.set_camera(cam, self.ptz_cache)
 
     def eventFilter(self, obj, e):
         # arrow keys / + / - move the camera while it is shown alone (not while typing)
@@ -751,6 +756,16 @@ class MainWindow(QMainWindow):
         if self._route.get(cid, cloud) != cloud:
             self._reset_ptz(cid)
         self._route[cid] = cloud
+
+    def _force_relay_changed(self, cam: Camera):
+        """"Force relay" switched for this camera: keep it, and connect everything again the new way."""
+        self.store.save()
+        self._close_recordings(cam.id)        # it chose its way in when it opened
+        self._route.pop(cam.id, None)
+        tile = self.wall.tile(cam.id)
+        if tile:
+            tile.reroute()
+        self._reset_ptz(cam.id)
 
     def _reset_ptz(self, cid: str | None = None):
         for key in [cid] if cid else list(self.ptz_cache):

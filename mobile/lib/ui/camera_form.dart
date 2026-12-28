@@ -67,6 +67,7 @@ class _CameraFormState extends State<CameraForm> {
         subPath: _preset == 'custom' ? _sub.text.trim() : '',
         flipPan: cam.flipPan,
         lightView: cam.lightView,
+        forceRelay: cam.forceRelay,
         realm: cam.realm,
       );
 

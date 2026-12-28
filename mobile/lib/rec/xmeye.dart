@@ -24,7 +24,7 @@ const dvripPort = 34567;
 // message numbers
 const msgLogin = 1000, msgSysinfo = 1020, msgConfigSet = 1040, msgConfigGet = 1042;
 const msgPlay = 1420, msgPlayClaim = 1424, msgPlayData = 1426;
-const msgFileSearch = 1440, msgCalendar = 1446, msgStorageManage = 1460;
+const msgFileSearch = 1440, msgCalendar = 1446, msgSysManager = 1450, msgStorageManage = 1460;
 const msgChangePassword = 1488;
 
 const okCodes = {100, 150, 515, 603, 604}; // 150/603/604: saved, the camera may restart a service
@@ -510,6 +510,29 @@ class Session {
       'PassWord': sofiaHash(password),
       'UserName': user,
     }));
+  }
+
+  /// Restart the camera. It can drop the connection before it answers: once the request is out,
+  /// that counts as restarting. A refusal (no permission) still throws.
+  Future<void> reboot() async {
+    _send(msgSysManager, {
+      'Name': 'OPMachine',
+      'OPMachine': {'Action': 'Reboot'},
+      'SessionID': _sid,
+    }); // not sent: throws
+    Map<String, dynamic> r;
+    try {
+      while (true) {
+        final (got, data, _, _) = await _packet();
+        if (got == msgSysManager || got == msgSysManager + 1) {
+          r = _json(data);
+          break;
+        }
+      }
+    } on XmError {
+      return; // gone before answering: restarting
+    }
+    _check(r);
   }
 
   Future<void> eraseCard() async {

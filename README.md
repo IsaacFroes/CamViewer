@@ -110,6 +110,9 @@ It has the same recordings too: the list of events, the day line (pinch it to zo
 | Change the order | Drag the cameras in the list on the left |
 | Rename, edit or remove a camera | Right-click it |
 | Change a camera's own password (XMEye / iCSee) | Right-click it, choose **Edit**, then **Change the camera's password…**. CamViewer switches to the new one at once. On Android, the same button is on the camera's edit screen |
+| Change how fast the camera turns | Open the camera and click **Speed** beside the arrows. Each click takes the next speed: Slow, Normal, Fast |
+| Restart a camera (XMEye / iCSee) | Open it and click **Restart** beside the arrows. It is back in about 30 seconds |
+| Watch a camera through your cloud relay, also at home | Open it and turn on **Force relay** beside the arrows. Click it again to go back to the direct connection |
 | Change the language | Click the globe at the bottom left (English or Português) |
 
 The mark beside each name shows the camera's state: a **solid dot** is live, a **half dot** is connecting, and a **ring** is offline.

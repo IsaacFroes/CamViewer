@@ -24,7 +24,7 @@ _HEAD = struct.Struct("<BB2xIIBBHI")   # 0xFF, version, session, sequence, parts
 LOGIN, LOGOUT, KEEPALIVE = 1000, 1002, 1006
 SYSINFO, CONFIG_SET, CONFIG_GET, ABILITY = 1020, 1040, 1042, 1360
 PLAY, PLAY_CLAIM, PLAY_DATA = 1420, 1424, 1426
-FILE_SEARCH, CALENDAR, STORAGE_MANAGE = 1440, 1446, 1460
+FILE_SEARCH, CALENDAR, SYSMANAGER, STORAGE_MANAGE = 1440, 1446, 1450, 1460
 CHANGE_PASSWORD = 1488
 
 OK_CODES = {100, 150, 515, 603, 604}    # 150/603/604: saved, the camera may restart a service
@@ -418,6 +418,22 @@ class Session:
                                         "UserName": self.user})
         self._check(r)
         self.password = new
+
+    def reboot(self):
+        """Restart the camera. It can drop the connection before it answers: once the request
+        is out, that counts as restarting. A refusal (no permission) still raises."""
+        body = {"Name": "OPMachine", "OPMachine": {"Action": "Reboot"},
+                "SessionID": f"0x{self.session:08X}"}
+        with self._lock:
+            self._send(SYSMANAGER, body)              # not sent: raises
+            try:
+                while True:
+                    got, data, _, _ = self._packet()
+                    if got in (SYSMANAGER, SYSMANAGER + 1):
+                        break
+            except XmError:
+                return                                # gone before answering: restarting
+        self._check(self._json(data))
 
     def erase_card(self):
         """Delete everything on the memory card (the same as "Format" in the maker's app)."""

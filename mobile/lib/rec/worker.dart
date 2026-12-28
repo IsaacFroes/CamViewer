@@ -68,8 +68,18 @@ Future<Conn> Function() relayConnector(RelayCamera rc) => () async {
 
 /// How to reach this camera's DVR-IP port right now: null = directly, else through the relay.
 Future<Future<Conn> Function()?> cameraConnector(Camera cam) async {
-  final rc = await viaRelay(cam);
+  final rc = await routeOf(cam);
   return rc == null ? null : relayConnector(rc);
+}
+
+/// viaRelay, with a relay failure (only possible when this camera is set to always use the relay)
+/// reported like the other relay errors.
+Future<RelayCamera?> routeOf(Camera cam) async {
+  try {
+    return await viaRelay(cam);
+  } on RelayError catch (e) {
+    throw RouteError(e.message, e.refused ? 'refused' : (e.status == 502 || e.status == 504) ? 'home' : 'relay');
+  }
 }
 
 (String, String) friendlyError(Object e) {
@@ -194,7 +204,7 @@ class CamWorker {
   /// connection through the cloud relay. Decided once per screen.
   Future<Future<Conn> Function()?> _connector() async {
     if (!_routeKnown) {
-      _route = await (route ?? viaRelay)(cam);
+      _route = await (route ?? routeOf)(cam);
       _routeKnown = true;
       onRouted?.call(_route != null);
     }

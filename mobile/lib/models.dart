@@ -63,6 +63,7 @@ class Camera {
     this.subPath = '',
     this.flipPan = false,
     this.lightView = true,
+    this.forceRelay = false,
     this.realm = '',
     String? id,
   }) : id = id ?? _newId();
@@ -77,6 +78,7 @@ class Camera {
   String subPath;
   bool flipPan; // PTZ: the camera turns the opposite way to the arrows
   bool lightView; // single-camera view uses the light (sub) stream; on phones that's the default
+  bool forceRelay; // always through the cloud relay, even when the camera answers here
   String realm; // RTSP identity learnt from the camera, to find it again at a new IP
   final String id;
 
@@ -106,6 +108,7 @@ class Camera {
         'sub_path': subPath,
         'flip_pan': flipPan,
         'light_view': lightView,
+        'force_relay': forceRelay,
         'realm': realm,
       };
 
@@ -121,6 +124,7 @@ class Camera {
         subPath: (j['sub_path'] ?? '') as String,
         flipPan: (j['flip_pan'] ?? false) as bool,
         lightView: (j['light_view'] ?? true) as bool,
+        forceRelay: (j['force_relay'] ?? false) as bool,
         realm: (j['realm'] ?? '') as String,
       );
 }

@@ -199,6 +199,12 @@ class Relay {
 Future<RelayCamera?> viaRelay(Camera c) async {
   final relay = Relay.instance;
   if (!relay.configured) return null;
+  if (c.forceRelay) {
+    // the user chose the relay for this camera: no going direct, and a failure is reported
+    final rc = relay.match(c, await relay.cameras()); // throws RelayError
+    if (rc == null) throw RelayError("this camera isn't on your cloud relay");
+    return rc;
+  }
   if (await tcpOpen(c.ip, c.port, timeout: const Duration(milliseconds: 1500))) {
     if (c.realm.isEmpty) return null;
     // another network can have something else at the same address

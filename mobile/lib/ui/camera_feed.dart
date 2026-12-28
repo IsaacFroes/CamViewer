@@ -85,6 +85,7 @@ class CameraFeedState extends State<CameraFeed> {
   DateTime? _lastSearch;
   bool _hasVideo = false;
   String _key = ''; // the stream asked for (the camera's own URL), to notice changes
+  bool _forced = false; // camera.forceRelay when it was started, to notice changes
   String _url = ''; // what plays: the same, or the cloud relay's URL for it
   int _gen = 0; // each start; an older start still finding its way gives up
   final _aspect = ValueNotifier<double?>(null); // the video's width / height
@@ -150,11 +151,12 @@ class CameraFeedState extends State<CameraFeed> {
     super.didUpdateWidget(oldWidget);
     // restart after this build: _start() updates the shared state, which others are listening to
     String want() => widget.camera.url(sub: widget.sub && widget.camera.hasSubStream);
-    if (want() != _key) {
+    bool changed() => want() != _key || widget.camera.forceRelay != _forced;
+    if (changed()) {
       scheduleMicrotask(() async {
-        if (!mounted || want() == _key) return;
+        if (!mounted || !changed()) return;
         await _keepStill();
-        if (mounted && want() != _key) _start();
+        if (mounted && changed()) _start();
       });
     }
   }
@@ -194,9 +196,17 @@ class CameraFeedState extends State<CameraFeed> {
     final gen = ++_gen;
     final sub = widget.sub && widget.camera.hasSubStream;
     _key = widget.camera.url(sub: sub);
+    _forced = widget.camera.forceRelay;
     _s.set('connecting', tr('Connecting…'));
     // away from home: through the cloud relay, if one is set up and serves this camera
-    final rc = await viaRelay(widget.camera);
+    final RelayCamera? rc;
+    try {
+      rc = await viaRelay(widget.camera);
+    } on RelayError catch (e) {
+      // only when this camera is set to always use the relay
+      if (mounted && gen == _gen) _fail('${tr("The cloud relay isn't working")}: ${tr(e.message)}');
+      return;
+    }
     if (!mounted || gen != _gen) return;
     _url = rc == null ? _key : Relay.instance.videoUrl(rc, sub: sub);
     _s.setCloud(rc != null);

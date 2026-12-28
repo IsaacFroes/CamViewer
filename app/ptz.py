@@ -7,23 +7,26 @@ import time
 from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QSizePolicy
-from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
+                               QVBoxLayout, QWidget)
 
 from . import align, onvif
 from .posbackup import BadBackup, Backup
-from .relay import RELAY, via_relay
+from .relay import RELAY, RelayError, via_relay
 from .ptzalign import TOL_X, TOL_Y, Aligner
 from .config import Camera
+from .dialogs import restart_camera, restart_error, run_async
 from .i18n import tr
-from .theme import (ALCOVE, DIM, G_ADD, G_CAMERA, G_CHEVRON_DOWN, G_DELETE, G_NEXT, G_PREV, G_REFRESH,
-                    INK, glyph_icon)
+from .theme import (ALCOVE, DIM, G_ADD, G_CAMERA, G_CHEVRON_DOWN, G_CLOUD, G_DELETE, G_NEXT, G_PREV,
+                    G_REFRESH, INK, LINE, TEXT, glyph_icon)
 
 G_UP = ""
 G_ZOOM_IN = ""
 G_ZOOM_OUT = ""
 
-SPEEDS = {"slow": 0.25, "normal": 0.5, "fast": 1.0}
+SPEEDS = {"slow": 0.25, "normal": 0.5, "fast": 1.0}     # in the order one button steps through
+SPEED_NAMES = {"slow": "Slow", "normal": "Normal", "fast": "Fast"}
 THUMB = QSize(80, 45)
 USER_KINDS = {"move", "stop", "goto", "save", "update", "remove", "restore"}
 
@@ -226,6 +229,7 @@ class PtzPanel(QFrame):
     alignProgress = Signal(str, object)  # camera id, progress dict (see PtzController._goto) or
                                          # {"done": result, ...} when it ends
     overlayToggled = Signal(bool)
+    forceRelayChanged = Signal(object)   # Camera whose "always through the relay" changed (save, reconnect)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -237,8 +241,10 @@ class PtzPanel(QFrame):
         self.cam_id: str | None = None
         self.cam: Camera | None = None
         self.frame_source = None         # set by the main window: callable(cam_id) -> picture
-        self.speed = SPEEDS["normal"]
+        self.speed_key = "normal"
         self._held: tuple | None = None
+        self._restarting: set[str] = set()   # camera ids with a restart on its way
+        self._relay_checking = False
 
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 18, 18, 18)
@@ -293,25 +299,36 @@ class PtzPanel(QFrame):
         self.zoom_row.setLayout(zoom)
         v.addWidget(self.zoom_row)
 
-        sl = QLabel(tr("Speed"))
-        sl.setObjectName("Section")
-        v.addWidget(sl)
-        seg = QHBoxLayout()
-        seg.setSpacing(6)
-        group = QButtonGroup(self)
-        for key, label in (("slow", tr("Slow")), ("normal", tr("Normal")), ("fast", tr("Fast"))):
-            b = QPushButton(label)
+        # one button for the speed: each click takes the next one, the bars show which
+        self.btn_speed = QPushButton()
+        self.btn_speed.setObjectName("Seg")
+        self.btn_speed.setMinimumHeight(36)
+        self.btn_speed.setIconSize(QSize(20, 16))
+        self.btn_speed.setCursor(Qt.PointingHandCursor)
+        self.btn_speed.setFocusPolicy(Qt.NoFocus)
+        self.btn_speed.setToolTip(tr("Click to change the speed: Slow, Normal, Fast."))
+        self.btn_speed.clicked.connect(self._next_speed)
+        v.addWidget(self.btn_speed)
+        self._show_speed()
+        act = QHBoxLayout()
+        act.setSpacing(6)
+        self.btn_restart = QPushButton(" " + tr("Restart"))
+        self.btn_restart.setIcon(self._seg_icon(G_REFRESH))
+        self.btn_restart.clicked.connect(self._restart)
+        self.btn_relay = QPushButton(" " + tr("Force relay"))
+        self.btn_relay.setIcon(self._seg_icon(G_CLOUD))
+        self.btn_relay.setCheckable(True)
+        self.btn_relay.clicked.connect(self._force_relay_clicked)
+        for b in (self.btn_restart, self.btn_relay):
             b.setObjectName("Seg")
-            b.setStyleSheet("padding: 6px 2px;")
+            b.setStyleSheet("padding: 6px 4px;")
             b.setMinimumHeight(36)
-            b.setCheckable(True)
-            b.setChecked(key == "normal")
+            b.setIconSize(QSize(16, 16))
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)
-            b.clicked.connect(lambda _=False, k=key: setattr(self, "speed", SPEEDS[k]))
-            group.addButton(b)
-            seg.addWidget(b)
-        v.addLayout(seg)
+            act.addWidget(b)
+        v.addLayout(act)
         self.btn_flip = QPushButton(tr("Swap left and right"))
         self.btn_flip.setObjectName("Seg")
         self.btn_flip.setCheckable(True)
@@ -321,7 +338,7 @@ class PtzPanel(QFrame):
         self.btn_flip.setToolTip(tr("Turn this on if the camera moves the opposite way to the arrows."))
         self.btn_flip.toggled.connect(self._flip_toggled)
         v.addWidget(self.btn_flip)
-        self.btn_overlay = QPushButton(tr("Show the correction on the picture"))
+        self.btn_overlay = QPushButton(tr("Show correction on video"))
         self.btn_overlay.setObjectName("Seg")
         self.btn_overlay.setCheckable(True)
         self.btn_overlay.setChecked(True)
@@ -404,6 +421,129 @@ class PtzPanel(QFrame):
             b.setFixedSize(size, size)
         return b
 
+    # ------------------------------------------------------------ speed, restart, relay
+    @staticmethod
+    def _seg_icon(glyph: str) -> QIcon:
+        """Glyph in the Seg button colours: light text, ink once the button is on, grey when off-limits."""
+        icon = QIcon()
+        for color, mode, state in ((DIM, QIcon.Normal, QIcon.Off), (INK, QIcon.Normal, QIcon.On),
+                                   (LINE, QIcon.Disabled, QIcon.Off), (INK, QIcon.Disabled, QIcon.On)):
+            icon.addPixmap(glyph_icon(glyph, color).pixmap(32, 32, mode), mode, state)
+        return icon
+
+    @staticmethod
+    def _speed_icon(level: int) -> QIcon:
+        """Three rising bars, as many lit as the speed (1 slow, 2 normal, 3 fast)."""
+        icon = QIcon()
+        for mode, lit in ((QIcon.Normal, TEXT), (QIcon.Disabled, LINE)):
+            pm = QPixmap(40, 32)
+            pm.setDevicePixelRatio(2)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            for i in range(3):
+                h = 6 + i * 4
+                p.setBrush(QColor(lit if i < level else LINE))
+                p.drawRoundedRect(QRectF(2 + i * 6, 16 - h, 4, h), 1, 1)
+            p.end()
+            icon.addPixmap(pm, mode)
+        return icon
+
+    def _show_speed(self):
+        keys = list(SPEEDS)
+        self.btn_speed.setIcon(self._speed_icon(keys.index(self.speed_key) + 1))
+        self.btn_speed.setText("  " + tr("Speed: {speed}", speed=tr(SPEED_NAMES[self.speed_key])))
+
+    def _next_speed(self):
+        keys = list(SPEEDS)
+        self.speed_key = keys[(keys.index(self.speed_key) + 1) % len(keys)]
+        self._show_speed()
+
+    def _update_extra_buttons(self):
+        """Restart and Force relay follow the camera, not the pan/tilt connection."""
+        cam = self.cam
+        xm = bool(cam and cam.preset == "xmeye")
+        self.btn_restart.setEnabled(xm and cam.id not in self._restarting)
+        self.btn_restart.setToolTip(tr("Restart the camera. It goes offline for about 30 seconds.") if xm else
+                                    tr("Restart works with XMEye / iCSee cameras."))
+        relay = RELAY.configured
+        self.btn_relay.setChecked(bool(cam and relay and cam.force_relay))
+        self.btn_relay.setEnabled(bool(cam) and relay and not self._relay_checking)
+        self.btn_relay.setToolTip(
+            tr("Watch this camera through your cloud relay even when it can be reached directly, "
+               "for example to try the relay out. Click again to turn it off.") if relay else
+            tr("Set up your cloud relay first (Cloud relay, at the bottom of the camera list)."))
+
+    def _restart(self):
+        cam = self.cam
+        if not cam:
+            return
+        box = QMessageBox(QMessageBox.Question, tr("Restart the camera?"),
+                          tr("“{name}” goes offline for about 30 seconds while it restarts. "
+                             "The video comes back by itself.", name=cam.name), QMessageBox.Cancel, self)
+        go = box.addButton(tr("Restart"), QMessageBox.AcceptRole)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        self._restarting.add(cam.id)
+        self._update_extra_buttons()
+        self._say(tr("Restarting the camera…"), hold=True)
+        run_async(self, lambda: restart_camera(cam), lambda r, cid=cam.id: self._restarted(cid, r))
+
+    def _restarted(self, cam_id: str, r):
+        self._restarting.discard(cam_id)
+        if cam_id != self.cam_id:
+            return
+        self._update_extra_buttons()
+        self._say(restart_error(r) if isinstance(r, Exception) else
+                  tr("The camera is restarting. The video comes back in about 30 seconds."))
+
+    def _force_relay_clicked(self, on: bool):
+        cam = self.cam
+        if not cam:
+            return
+        if not on:
+            cam.force_relay = False
+            self.forceRelayChanged.emit(cam)
+            self._say(tr("“Force relay” is off: the camera is reached directly again when it answers here."))
+            return
+        self._relay_checking = True
+        self._update_extra_buttons()
+        self.btn_relay.setChecked(True)           # shown on while the relay is asked
+
+        def check():
+            if RELAY.match(cam, RELAY.cameras()) is None:
+                raise RelayError("this camera isn't on your cloud relay")
+        self._say(tr("Checking your cloud relay…"), hold=True)
+        run_async(self, check, lambda r, c=cam: self._relay_checked(c, r))
+
+    def _relay_checked(self, cam: Camera, r):
+        self._relay_checking = False
+        if isinstance(r, Exception):
+            self._update_extra_buttons()
+            if cam is self.cam:
+                self._say(tr("Can't use the cloud relay: {reason}", reason=tr(str(r))))
+            return
+        cam.force_relay = True
+        self.forceRelayChanged.emit(cam)          # the main window reconnects it (and this panel)
+        self._update_extra_buttons()
+        if cam is self.cam:
+            self._say(tr("This camera now always comes through your cloud relay."))
+
+    def _unsupported(self):
+        """No pan/tilt for this camera. The panel normally goes away, but while "Force relay" is on
+        it stays, so that switch can be turned off again (the relay may be what's missing)."""
+        if self.cam and self.cam.force_relay and RELAY.configured:
+            self._set_enabled(False)
+            self._idle_text = tr("Pan and tilt don't answer through the cloud relay. "
+                                 "Turn off “Force relay” to use them here.")
+            self._say(self._idle_text, hold=True)
+            self.availabilityChanged.emit(True)
+        else:
+            self.availabilityChanged.emit(False)
+
     # ------------------------------------------------------------ public
     def set_camera(self, cam: Camera | None, cache: dict):
         """Show controls for cam (None hides). cache keeps one controller per camera id."""
@@ -417,6 +557,7 @@ class PtzPanel(QFrame):
             self.btn_flip.blockSignals(True)
             self.btn_flip.setChecked(cam.flip_pan)
             self.btn_flip.blockSignals(False)
+        self._update_extra_buttons()
         if not cam:
             self.availabilityChanged.emit(False)
             return
@@ -425,6 +566,8 @@ class PtzPanel(QFrame):
             if ctrl:
                 ctrl.close()
             ctrl = cache[cam.id] = PtzController(cam, self.bridge)
+        else:
+            ctrl.cam = cam               # the camera may have been edited: the saved one
         ctrl.frame_source = self.frame_source
         self.ctrl = ctrl
         info = ctrl.info
@@ -434,7 +577,7 @@ class PtzPanel(QFrame):
             self._set_enabled(False)
             self.availabilityChanged.emit(True)
         elif info == "unsupported":
-            self.availabilityChanged.emit(False)
+            self._unsupported()
         else:
             self._apply_ready(*info)
 
@@ -450,8 +593,10 @@ class PtzPanel(QFrame):
     # ------------------------------------------------------------ internals
     def _set_enabled(self, on: bool):
         for w in self.findChildren(QPushButton):
-            w.setEnabled(on)
+            if w not in (self.btn_restart, self.btn_relay):
+                w.setEnabled(on)
         self.presets.setEnabled(on)
+        self._update_extra_buttons()
 
     def _send(self, kind, arg=None):
         if self.ctrl:
@@ -461,7 +606,7 @@ class PtzPanel(QFrame):
         pan, tilt, zoom = vec
         if self.cam and self.cam.flip_pan:
             pan = -pan
-        s = self.speed
+        s = SPEEDS[self.speed_key]
         self._held = vec
         self._send("move", (pan * s, tilt * s, zoom * s))
 
@@ -618,7 +763,7 @@ class PtzPanel(QFrame):
         elif kind == "presets":
             self._fill_presets(payload)
         elif kind == "unsupported":
-            self.availabilityChanged.emit(False)
+            self._unsupported()
         elif kind == "aligning":
             self._say(tr("Lining up “{name}” with its picture…", name=payload), hold=True)
         elif kind == "progress":

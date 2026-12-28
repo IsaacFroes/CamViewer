@@ -289,6 +289,11 @@ def via_relay(cam) -> RelayCamera | None:
     entry on the cloud relay. Blocking (up to a few seconds): call it from a worker thread."""
     if not RELAY.configured:
         return None
+    if getattr(cam, "force_relay", False):     # the user chose the relay for this camera
+        rc = RELAY.match(cam, RELAY.cameras())    # raises RelayError when the relay fails
+        if rc is None:
+            raise RelayError("this camera isn't on your cloud relay")
+        return rc
     if tcp_open(cam.ip, cam.port, 1.5):
         if not cam.realm:
             return None

@@ -163,8 +163,17 @@ def relay_connector(rc: relay.RelayCamera):
 def camera_connector(cam):
     """How to reach this camera's DVR-IP port right now: None = directly, else through the
     relay. Blocking (a few seconds when the camera doesn't answer here)."""
-    rc = relay.via_relay(cam)
-    return relay_connector(rc) if rc else None
+    return relay_connector(rc) if (rc := _route(cam)) else None
+
+
+def _route(cam) -> relay.RelayCamera | None:
+    """relay.via_relay, with a relay failure (only possible when this camera is set to always
+    use the relay) reported like the other relay errors."""
+    try:
+        return relay.via_relay(cam)
+    except relay.RelayError as e:
+        raise RouteError(str(e), "refused" if e.refused else
+                         "home" if e.status in (502, 504) else "relay") from None
 
 
 def friendly_error(e: Exception) -> tuple[str, str]:
@@ -330,7 +339,7 @@ class CamWorker(QObject):
         a connection through the cloud relay. Decided once per window (it can take a few
         seconds, so only in the worker thread)."""
         if not self._route_known:
-            self._route = relay.via_relay(self.cam)
+            self._route = _route(self.cam)
             self._route_known = True
             self.routed.emit(self._route is not None)
         return relay_connector(self._route) if self._route else None

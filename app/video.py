@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QPushButton, QS
 
 from .config import Camera, snapshots_dir
 from .i18n import tr
-from .relay import RELAY, RelayCamera, player_url, via_relay
+from .relay import RELAY, RelayCamera, RelayError, player_url, via_relay
 from .theme import (DIM, TEXT, G_ADD, G_CAMERA, G_CLOUD, G_EXIT_FULLSCREEN, G_FULLSCREEN, G_HISTORY, G_MUTE,
                     G_VOLUME, INK, INK_SOFT, MAT, VIDEO_BG, card_font, draw_status_mark, glyph_icon,
                     ui_font)
@@ -284,7 +284,7 @@ class CameraTile(QWidget):
     statusChanged = Signal(str, str)
     snapshotTaken = Signal(str, str)      # camera id, file path ("" on failure)
     lightToggled = Signal(str)            # camera id: the user switched sharp/light picture
-    _routed = Signal(int, object)         # start generation, RelayCamera or None (direct)
+    _routed = Signal(int, object)         # start generation, RelayCamera, None (direct) or RelayError
     fallingBehind = Signal(str)           # camera id: a sharp picture keeps lagging behind live
 
     def __init__(self, cam: Camera, parent=None):
@@ -309,6 +309,7 @@ class CameraTile(QWidget):
         self._grabber: FrameGrabber | None = None
         self._last_live: datetime | None = None
         self._no_video = False
+        self._relay_error = ""   # why the relay failed, for a camera set to always use it
         self._quality = ""
         self._density = "large"
         self._lag_base: tuple[float, int] | None = None
@@ -540,6 +541,7 @@ class CameraTile(QWidget):
         self._gen += 1
         if not RELAY.configured:
             self.cloud = None
+            self._relay_error = ""
             self._url = self._key
             self._open()
             return
@@ -553,7 +555,10 @@ class CameraTile(QWidget):
         self._set_status("connecting", tr("Connecting…"))
 
         def work():
-            rc = via_relay(cam)
+            try:
+                rc = via_relay(cam)
+            except RelayError as e:   # only when this camera is set to always use the relay
+                rc = e
             try:
                 self._routed.emit(gen, rc)
             except RuntimeError:
@@ -565,6 +570,15 @@ class CameraTile(QWidget):
         if gen != self._gen or not self.want_play:
             return
         self._routing = False
+        if isinstance(rc, RelayError):
+            self.cloud = None
+            self._relay_error = str(rc)
+            self.player.stop()                # Stopped: _tick tries again at _retry_at
+            self._retry_at = time.monotonic() + RETRY_SECONDS
+            self._set_status("offline", "")
+            self._offline_message()
+            return
+        self._relay_error = ""
         self._routed_at = time.monotonic()
         self.cloud = rc
         self._url = self._stream_url(self._sub)
@@ -576,6 +590,10 @@ class CameraTile(QWidget):
             detail.append(tr("Last seen at {time}", time=self._last_live.strftime("%H:%M")))
         if retry:
             detail.append(retry)
+        if self._relay_error:
+            self.surface.set_message(tr("The cloud relay isn't working"),
+                                     "\n".join([tr(self._relay_error)] + detail))
+            return
         self.surface.set_message(tr("No signal"), "\n".join(detail))
 
     def _open(self):

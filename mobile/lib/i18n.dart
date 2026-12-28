@@ -78,6 +78,31 @@ const _pt = {
   'Slow': 'Lenta',
   'Normal': 'Normal',
   'Fast': 'Rápida',
+  'Speed: {speed}': 'Velocidade: {speed}',
+  'Tap to change the speed: Slow, Normal, Fast.': 'Toque para trocar a velocidade: Lenta, Normal, Rápida.',
+  'Restart': 'Reiniciar',
+  'Force relay': 'Forçar relay',
+  'Restart the camera?': 'Reiniciar a câmera?',
+  '“{name}” goes offline for about 30 seconds while it restarts. The video comes back by itself.':
+      '“{name}” fica fora do ar por uns 30 segundos enquanto reinicia. O vídeo volta sozinho.',
+  'Restarting the camera…': 'Reiniciando a câmera…',
+  'The camera is restarting. The video comes back in about 30 seconds.':
+      'A câmera está reiniciando. O vídeo volta em uns 30 segundos.',
+  '“Force relay” is off: the camera is reached directly again when it answers here.':
+      '“Forçar relay” desligado: a câmera volta a ser acessada direto quando responde aqui.',
+  "Can't use the cloud relay: {reason}": 'Não deu para usar o relay na nuvem: {reason}',
+  "this camera isn't on your cloud relay": 'esta câmera não está no seu relay na nuvem',
+  'This camera now always comes through your cloud relay.':
+      'Esta câmera agora vem sempre pelo seu relay na nuvem.',
+  "Pan and tilt don't answer through the cloud relay. Turn off “Force relay” to use them here.":
+      'O movimento da câmera não responde pelo relay na nuvem. Desligue “Forçar relay” para usá-lo aqui.',
+  "The cloud relay isn't working": 'O relay na nuvem não está funcionando',
+  'The camera refused the user or password. Check them in Edit.':
+      'A câmera recusou o usuário ou a senha. Confira em Editar.',
+  "This camera user isn't allowed to restart the camera. Use the camera's admin user.":
+      'Este usuário da câmera não pode reiniciá-la. Use o usuário admin da câmera.',
+  "Can't reach the camera to restart it.": 'Não foi possível alcançar a câmera para reiniciá-la.',
+  "The camera didn't restart ({reason}).": 'A câmera não reiniciou ({reason}).',
   'Swap left and right': 'Trocar esquerda e direita',
   'Turn this on if the camera moves the opposite way to the arrows.':
       'Ligue se a câmera se mover para o lado contrário das setas.',

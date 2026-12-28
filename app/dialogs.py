@@ -1,4 +1,5 @@
 """Add/Edit camera dialog and the network scan dialog."""
+import dataclasses
 import ipaddress
 import threading
 
@@ -107,6 +108,29 @@ def change_camera_password(cam: Camera, new: str) -> bool:
     except RelayError:
         return False
 
+
+def restart_camera(cam: Camera):
+    """Restart an XMEye camera: it drops off the network for about half a minute. Blocking.
+    Directly when it answers here, else through the relay: "force relay" is set aside, so a
+    relay that is down can't stop a restart from home."""
+    from .recordings import camera_connector
+    cam = dataclasses.replace(cam, force_relay=False)
+    with xmeye.Session(cam.ip, cam.username, cam.password, connect=camera_connector(cam)) as s:
+        s.reboot()
+
+
+def restart_error(e: Exception) -> str:
+    from .recordings import RouteError, friendly_error
+    if isinstance(e, xmeye.AuthError) or (isinstance(e, xmeye.XmError) and e.code == 203):
+        return tr("The camera refused the user or password. Check them in Edit.")
+    if isinstance(e, xmeye.XmError) and e.code == 107:
+        return tr("This camera user isn't allowed to restart the camera. Use the camera's admin user.")
+    if isinstance(e, RouteError):
+        title, what = friendly_error(e)
+        return f"{title} {what}"
+    if isinstance(e, xmeye.XmError) and "reach" in str(e):
+        return tr("Can't reach the camera to restart it.")
+    return tr("The camera didn't restart ({reason}).", reason=tr(str(e)))
 
 class PasswordDialog(QDialog):
     """A new password for an XMEye camera, typed twice. The camera, then CamViewer, use it."""
@@ -420,7 +444,7 @@ class CameraDialog(QDialog):
         if self.editing:
             old = self.editing
             cam.id = old.id
-            cam.flip_pan, cam.light_view = old.flip_pan, old.light_view
+            cam.flip_pan, cam.light_view, cam.force_relay = old.flip_pan, old.light_view, old.force_relay
             if cam.ip == old.ip:   # a new address may be another camera: learn its identity again
                 cam.realm, cam.mac = old.realm, old.mac
         return cam

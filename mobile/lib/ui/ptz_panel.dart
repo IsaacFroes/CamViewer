@@ -14,10 +14,42 @@ import '../i18n.dart';
 import '../models.dart';
 import '../net/onvif.dart';
 import '../net/relay.dart';
+import '../rec/worker.dart' show RouteError, cameraConnector, friendlyError;
+import '../rec/xmeye.dart';
 import '../store.dart';
 import '../theme.dart';
 
-const speeds = {'slow': 0.25, 'normal': 0.5, 'fast': 1.0};
+const speeds = {'slow': 0.25, 'normal': 0.5, 'fast': 1.0}; // in the order one button steps through
+const speedNames = {'slow': 'Slow', 'normal': 'Normal', 'fast': 'Fast'};
+
+/// Restart an XMEye camera: it drops off the network for about half a minute. Directly when it
+/// answers here, else through the relay: "force relay" is set aside, so a relay that is down can't
+/// stop a restart from home.
+Future<void> restartCamera(Camera cam, {Future<Future<Conn> Function()?> Function(Camera)? connector}) async {
+  final direct = cam.copy()..forceRelay = false;
+  final s = Session(cam.ip, cam.username, cam.password, connect: await (connector ?? cameraConnector)(direct));
+  await s.login();
+  try {
+    await s.reboot();
+  } finally {
+    s.close();
+  }
+}
+
+String restartError(Object e) {
+  if (e is AuthError || (e is XmError && e.code == 203)) {
+    return tr('The camera refused the user or password. Check them in Edit.');
+  }
+  if (e is XmError && e.code == 107) {
+    return tr("This camera user isn't allowed to restart the camera. Use the camera's admin user.");
+  }
+  if (e is RouteError) {
+    final (title, what) = friendlyError(e);
+    return '$title $what';
+  }
+  if (e is XmError && e.message.contains('reach')) return tr("Can't reach the camera to restart it.");
+  return tr("The camera didn't restart ({reason}).", {'reason': tr('$e')});
+}
 
 /// Runs PTZ commands one after another, so a stop never overtakes its move.
 class PtzController {
@@ -104,6 +136,9 @@ class _PtzPanelState extends State<PtzPanel> {
   List<SavedPosition> _presets = [];
   String _speed = 'normal';
   bool _held = false;
+  bool _restarting = false;
+  bool _relayFailed = false; // the error is the relay's ("force relay" is on)
+  bool _relayChecking = false;
   String? _busy; // token of the position being saved/updated
   late final _motor = _Motor(_ctrl);
   int _gen = 0; // bumped by every command from the user: ends a correction in progress
@@ -120,7 +155,10 @@ class _PtzPanelState extends State<PtzPanel> {
   }
 
   Future<void> _connect() async {
-    setState(() => _state = 'connecting');
+    setState(() {
+      _state = 'connecting';
+      _relayFailed = false;
+    });
     try {
       await _ctrl.connect();
       final p = await _ctrl.run((p) => p.presets());
@@ -134,6 +172,14 @@ class _PtzPanelState extends State<PtzPanel> {
       setState(() {
         _state = e.message.contains('no pan/tilt') ? 'none' : 'error';
         _error = e.message;
+      });
+    } on RelayError catch (e) {
+      // only when this camera is set to always use the relay
+      if (!mounted) return;
+      setState(() {
+        _state = 'error';
+        _relayFailed = true;
+        _error = tr(e.message);
       });
     }
   }
@@ -384,11 +430,22 @@ class _PtzPanelState extends State<PtzPanel> {
       case 'connecting':
         return _note(tr("Checking the camera's controls…"), busy: true);
       case 'none':
-        return const SizedBox.shrink();
+        // no pan/tilt: nothing to show, unless "Force relay" may be the cause (keep its switch)
+        if (!(cam.forceRelay && Relay.instance.configured)) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _note(tr('Pan and tilt don\'t answer through the cloud relay. Turn off “Force relay” to use them here.')),
+          _actions(),
+        ]);
       case 'error':
-        return _note(tr("The camera didn't respond: {reason}", {'reason': _error}),
-            action: OutlinedButton.icon(
-                onPressed: _connect, icon: const Icon(Icons.refresh), label: Text(tr('Retry'))));
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _note(
+              _relayFailed
+                  ? tr("Can't use the cloud relay: {reason}", {'reason': _error})
+                  : tr("The camera didn't respond: {reason}", {'reason': _error}),
+              action: OutlinedButton.icon(
+                  onPressed: _connect, icon: const Icon(Icons.refresh), label: Text(tr('Retry')))),
+          _actions(),
+        ]);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _label(tr('Move camera')),
@@ -403,27 +460,10 @@ class _PtzPanelState extends State<PtzPanel> {
         const SizedBox(width: 8),
       ]),
       const SizedBox(height: 14),
-      _label(tr('Speed')),
-      SegmentedButton<String>(
-        segments: [
-          ButtonSegment(value: 'slow', label: Text(tr('Slow'))),
-          ButtonSegment(value: 'normal', label: Text(tr('Normal'))),
-          ButtonSegment(value: 'fast', label: Text(tr('Fast'))),
-        ],
-        selected: {_speed},
-        showSelectedIcon: false,
-        style: SegmentedButton.styleFrom(
-          selectedBackgroundColor: amber,
-          selectedForegroundColor: ink,
-          foregroundColor: mat,
-          side: const BorderSide(color: line),
-        ),
-        onSelectionChanged: (s) {
-          setState(() => _speed = s.first);
-          widget.store.settings['ptz_speed'] = _speed;
-          widget.store.save();
-        },
-      ),
+      _speedButton(),
+      const SizedBox(height: 10),
+      _actions(),
+      const SizedBox(height: 4),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         activeThumbColor: amber,
@@ -478,6 +518,111 @@ class _PtzPanelState extends State<PtzPanel> {
         label: Text(tr('Save this position')),
       ),
     ]);
+  }
+
+  // ------------------------------------------------------------------ speed, restart, relay
+  /// One button for the speed: each tap takes the next one, the bars show which.
+  Widget _speedButton() {
+    final level = speeds.keys.toList().indexOf(_speed) + 1;
+    return Tooltip(
+      message: tr('Tap to change the speed: Slow, Normal, Fast.'),
+      child: OutlinedButton(
+        onPressed: _nextSpeed,
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          _SpeedBars(level: level),
+          const SizedBox(width: 10),
+          Text(tr('Speed: {speed}', {'speed': tr(speedNames[_speed]!)})),
+        ]),
+      ),
+    );
+  }
+
+  void _nextSpeed() {
+    final keys = speeds.keys.toList();
+    setState(() => _speed = keys[(keys.indexOf(_speed) + 1) % keys.length]);
+    widget.store.settings['ptz_speed'] = _speed;
+    widget.store.save();
+  }
+
+  Widget _actions() {
+    final relay = Relay.instance.configured;
+    final on = relay && cam.forceRelay;
+    final relayTap = relay && !_relayChecking ? _toggleRelay : null;
+    final relayLabel = Text(tr('Force relay'), overflow: TextOverflow.ellipsis);
+    return Row(children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          onPressed: cam.preset == 'xmeye' && !_restarting ? _restart : null,
+          icon: const Icon(Icons.restart_alt, size: 20),
+          label: Text(tr('Restart'), overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: on
+            ? FilledButton.icon(onPressed: relayTap, icon: const Icon(Icons.cloud, size: 20), label: relayLabel)
+            : OutlinedButton.icon(
+                onPressed: relayTap, icon: const Icon(Icons.cloud_outlined, size: 20), label: relayLabel),
+      ),
+    ]);
+  }
+
+  Future<void> _restart() async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Restart the camera?')),
+        content: Text(tr('“{name}” goes offline for about 30 seconds while it restarts. The video comes back by itself.',
+            {'name': cam.name})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Restart'))),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _restarting = true);
+    _toast(tr('Restarting the camera…'));
+    String msg;
+    try {
+      await restartCamera(cam);
+      msg = tr('The camera is restarting. The video comes back in about 30 seconds.');
+    } catch (e) {
+      msg = restartError(e);
+    }
+    if (mounted) setState(() => _restarting = false);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 5)));
+  }
+
+  /// "Force relay": video and controls always come through the cloud relay, also at home.
+  Future<void> _toggleRelay() async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String msg) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 4)));
+    if (cam.forceRelay) {
+      cam.forceRelay = false;
+      say(tr('“Force relay” is off: the camera is reached directly again when it answers here.'));
+      await widget.store.update(cam); // the page connects the video and this panel again
+      return;
+    }
+    setState(() => _relayChecking = true);
+    try {
+      final relay = Relay.instance;
+      if (relay.match(cam, await relay.cameras()) == null) {
+        throw RelayError("this camera isn't on your cloud relay");
+      }
+    } on RelayError catch (e) {
+      if (mounted) setState(() => _relayChecking = false);
+      say(tr("Can't use the cloud relay: {reason}", {'reason': tr(e.message)}));
+      return;
+    }
+    cam.forceRelay = true;
+    say(tr('This camera now always comes through your cloud relay.'));
+    await widget.store.update(cam);
   }
 
   Widget _label(String s) => Padding(
@@ -592,5 +737,29 @@ class _HoldButtonState extends State<_HoldButton> {
             child: Icon(widget.icon, size: 34, color: _down ? ink : mat),
           ),
         ),
+      );
+}
+
+/// Three rising bars, as many lit as the speed (1 slow, 2 normal, 3 fast).
+class _SpeedBars extends StatelessWidget {
+  const _SpeedBars({required this.level});
+  final int level;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (var i = 0; i < 3; i++)
+            Container(
+              width: 4,
+              height: 6.0 + i * 4,
+              margin: EdgeInsets.only(right: i < 2 ? 2.5 : 0),
+              decoration: BoxDecoration(
+                color: i < level ? amber : line,
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
+        ],
       );
 }
